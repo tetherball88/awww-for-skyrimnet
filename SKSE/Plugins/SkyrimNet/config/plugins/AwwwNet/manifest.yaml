@@ -1,6 +1,6 @@
 plugin:
   name: "AwwwNet"
-  version: "1.0.0"
+  version: "1.0.1"
   description: "Awww! (head pats, kisses, hugs, lap & sit affection) integration for SkyrimNet."
   icon: "💛"
 

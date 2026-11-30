@@ -474,7 +474,7 @@ void Register() {
             beginSchema,
             "",
             "",
-            "awww,affection");
+            "");
 
         const std::string endSchema = R"({
             "type": "object",
@@ -504,7 +504,7 @@ void Register() {
             endSchema,
             "",
             "",
-            "awww,affection,boundary");
+            "");
 
         const std::string interruptSchema = R"({
             "type": "object",
@@ -538,7 +538,7 @@ void Register() {
             interruptSchema,
             "",
             "",
-            "awww,affection,boundary");
+            "");
 
         const std::string refuseSchema = R"({
             "type": "object",
@@ -579,7 +579,7 @@ void Register() {
             refuseSchema,
             "",
             "",
-            "awww,affection,boundary");
+            "");
 
         const std::string allowSchema = R"({
             "type": "object",
@@ -608,7 +608,7 @@ void Register() {
             allowSchema,
             "",
             "",
-            "awww,affection,boundary");
+            "");
 
         SKSE::log::info("SkyrimNetIntegration: registered C++ actions (Begin={}, End={}, Interrupt={}, Refuse={}, Allow={})",
                         regBegin, regEnd, regInterrupt, regRefuse, regAllow);

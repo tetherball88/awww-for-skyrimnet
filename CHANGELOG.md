@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.1
+
+### Fixed
+
+- **NPC affection & boundary actions now appear in SkyrimNet prompts** — Cleared unregistered eligibility tags (`awww`, `affection`, `boundary`) from `Awww_BeginAffection`, `Awww_EndAffection`, `Awww_InterruptTouch`, `Awww_RefuseTouch`, and `Awww_AllowTouch` so SkyrimNet's ActionManager no longer filters them out as ineligible.
+
 ## v1.0.0
 
 ### Added
