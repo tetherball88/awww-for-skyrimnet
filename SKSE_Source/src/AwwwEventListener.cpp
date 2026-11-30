@@ -1,0 +1,245 @@
+#include "PCH.h"
+
+#include "AwwwEventListener.h"
+#include "Config.h"
+#include "SceneTracker.h"
+#include "SkyrimNetIntegration.h"
+#include "SummaryBuilder.h"
+
+namespace AwwwNet {
+
+namespace {
+
+std::string GetActorName(RE::Actor* a_actor, const char* a_fallback = "Someone") {
+    if (!a_actor) return a_fallback;
+    if (const char* name = a_actor->GetDisplayFullName(); name && name[0] != '\0') {
+        return name;
+    }
+    if (const char* name = a_actor->GetName(); name && name[0] != '\0') {
+        return name;
+    }
+    return a_fallback;
+}
+
+int CountFromTracked(const std::optional<ActiveScene>& a_tracked, const char* a_key) {
+    if (!a_tracked) return 0;
+    auto it = a_tracked->touchCounts.find(a_key);
+    return (it != a_tracked->touchCounts.end()) ? it->second : 0;
+}
+
+}  // namespace
+
+void AwwwEventListener::Register() {
+    static AwwwEventListener instance;
+    if (auto* source = SKSE::GetModCallbackEventSource()) {
+        source->AddEventSink(&instance);
+        SKSE::log::info("AwwwEventListener: registered for Awww! SKSE ModCallback events.");
+    } else {
+        SKSE::log::error("AwwwEventListener: SKSE ModCallbackEventSource unavailable.");
+    }
+}
+
+RE::BSEventNotifyControl AwwwEventListener::ProcessEvent(const SKSE::ModCallbackEvent* a_event,
+                                                         RE::BSTEventSource<SKSE::ModCallbackEvent>*) {
+    if (!a_event) return RE::BSEventNotifyControl::kContinue;
+
+    const std::string_view name(a_event->eventName);
+    if (name != "Awww_SceneStarted" &&
+        name != "Awww_TouchStarted" &&
+        name != "Awww_SceneEnded") {
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    const std::string eventName(name);
+    const std::string strArg(a_event->strArg.c_str() ? a_event->strArg.c_str() : "");
+    const float       numArg   = a_event->numArg;
+    const RE::FormID  senderId = a_event->sender ? a_event->sender->GetFormID() : 0;
+
+    // Copy event payload and dispatch on game thread outside ModCallbackEventSource's lock.
+    if (auto* taskIF = SKSE::GetTaskInterface()) {
+        taskIF->AddTask([this, eventName, strArg, numArg, senderId]() {
+            if (eventName == "Awww_SceneStarted") {
+                HandleSceneStarted(senderId, strArg);
+            } else if (eventName == "Awww_TouchStarted") {
+                HandleTouchStarted(senderId, strArg, numArg);
+            } else if (eventName == "Awww_SceneEnded") {
+                HandleSceneEnded(senderId, strArg, numArg);
+            }
+        });
+    }
+
+    return RE::BSEventNotifyControl::kContinue;
+}
+
+bool AwwwEventListener::IsTouchEligibleForSpokenReaction(const std::string& a_touchKey, int a_count) {
+    const auto& cfg = Config::GetSingleton();
+    if (!cfg.EnableTouchNarration()) return false;
+
+    if (a_touchKey == "pat") {
+        return a_count == 1 && cfg.TouchReactFirstPat();
+    }
+    if (a_touchKey == "kiss" || a_touchKey == "french" || a_touchKey == "peck") {
+        return cfg.TouchReactKisses();
+    }
+    if (a_touchKey == "chin" || a_touchKey == "caress" || a_touchKey == "ears") {
+        return cfg.TouchReactAffectionateFace();
+    }
+    if (a_touchKey == "boop" || a_touchKey == "flick" || a_touchKey == "pinch") {
+        return cfg.TouchReactPlayfulTease();
+    }
+    if (a_touchKey == "poke") {
+        return cfg.TouchReactPoke();
+    }
+    if (a_touchKey == "hug" || a_touchKey == "lap" || a_touchKey == "sit" ||
+        a_touchKey == "feetup" || a_touchKey == "thigh") {
+        return cfg.TouchReactCloseActions();
+    }
+    return false;
+}
+
+void AwwwEventListener::HandleSceneStarted(RE::FormID a_actorId, const std::string& a_strArg) {
+    const auto& cfg = Config::GetSingleton();
+    if (!cfg.Enabled() || a_actorId == 0) return;
+
+    auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!npc || npc->IsPlayerRef()) return;
+
+    const auto payload    = SummaryBuilder::ParseSceneStarted(a_strArg);
+    const std::string npcName    = GetActorName(npc);
+    const std::string playerName = GetActorName(player, "Player");
+
+    SceneTracker::GetSingleton().OnSceneStarted(
+        a_actorId, npcName, payload.rel, payload.lover, payload.seated, payload.asleep);
+
+    SKSE::log::debug("Awww_SceneStarted: npc='{}' (0x{:08X}) rel='{}' lover={} seated={} asleep={}",
+                     npcName, a_actorId, payload.rel, payload.lover, payload.seated, payload.asleep);
+
+    const std::string desc = SummaryBuilder::BuildSceneStartDescription(playerName, npcName, payload);
+
+    if (cfg.EnableStartNarration() &&
+        !cfg.MuteSpokenReactions() &&
+        !payload.asleep &&
+        !SkyrimNetIntegration::IsActorBusyOrSpeaking(npc) &&
+        SceneTracker::GetSingleton().CanTriggerSpokenReaction(a_actorId, cfg.TouchCooldownSeconds())) {
+        SkyrimNetIntegration::DispatchEphemeralReaction(npc, player, "scene_started", "", desc, desc);
+    } else {
+        SkyrimNetIntegration::RegisterSilentContext(npc, player, desc, "touch");
+    }
+}
+
+void AwwwEventListener::HandleTouchStarted(RE::FormID a_actorId, const std::string& a_strArg, float a_numArg) {
+    const auto& cfg = Config::GetSingleton();
+    if (!cfg.Enabled() || a_actorId == 0) return;
+
+    auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!npc || npc->IsPlayerRef()) return;
+
+    const auto        payload    = SummaryBuilder::ParseTouchStarted(a_strArg, a_numArg);
+    const std::string npcName    = GetActorName(npc);
+    const std::string playerName = GetActorName(player, "Player");
+
+    const auto activeScene = SceneTracker::GetSingleton().OnTouchStarted(
+        a_actorId, npcName, payload.touch, payload.rel, payload.lover, payload.held, payload.sit, payload.count);
+
+    SKSE::log::debug("Awww_TouchStarted: npc='{}' (0x{:08X}) touch='{}' count={} held={} sit={} rel='{}'",
+                     npcName, a_actorId, payload.touch, payload.count, payload.held, payload.sit, payload.rel);
+
+    const std::string desc = SummaryBuilder::BuildTouchDescription(playerName, npcName, payload);
+
+    const bool isMajor      = IsTouchEligibleForSpokenReaction(payload.touch, payload.count);
+    const bool isSleeping   = SkyrimNetIntegration::IsActorSleeping(npc);
+    const bool isSpeaking   = SkyrimNetIntegration::IsActorBusyOrSpeaking(npc);
+    const bool offCooldown  = SceneTracker::GetSingleton().CanTriggerSpokenReaction(a_actorId, cfg.TouchCooldownSeconds());
+
+    if (isMajor && !cfg.MuteSpokenReactions() && !isSleeping && !isSpeaking && offCooldown) {
+        SkyrimNetIntegration::DispatchEphemeralReaction(npc, player, "touch", payload.touch, desc, desc);
+    } else {
+        // Routine repeated strokes or throttled/overlapping touches stay silent in context
+        SkyrimNetIntegration::RegisterSilentContext(npc, player, desc, "touch");
+        if (isMajor) {
+            SKSE::log::info("Awww_TouchStarted: major touch '{}' on '{}' logged silently (muted={}, sleeping={}, busyOrSpeaking={}, offCooldown={})",
+                            payload.touch, npcName, cfg.MuteSpokenReactions(), isSleeping, isSpeaking, offCooldown);
+        }
+    }
+    (void)activeScene;
+}
+
+void AwwwEventListener::HandleSceneEnded(RE::FormID a_actorId, const std::string& a_strArg, float a_numArg) {
+    const auto& cfg = Config::GetSingleton();
+    auto        tracked = SceneTracker::GetSingleton().ConsumeSceneOnEnd(a_actorId);
+    if (!cfg.Enabled() || a_actorId == 0) return;
+
+    auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!npc || npc->IsPlayerRef()) return;
+
+    const auto        payload    = SummaryBuilder::ParseSceneEnded(a_strArg, a_numArg);
+    const std::string npcName    = GetActorName(npc);
+    const std::string playerName = GetActorName(player, "Player");
+
+    SKSE::log::info("Awww_SceneEnded: npc='{}' (0x{:08X}) end='{}' mood='{}' rel='{}' duration={:.1f}s asleep={}",
+                    npcName, a_actorId, payload.end, payload.mood, payload.rel, payload.secondsTouched, payload.asleep);
+
+    const bool isConflict = (payload.end == "enough" || payload.end == "fight");
+    const bool hadNotableTouch =
+        payload.kisses > 0 || payload.french > 0 || payload.pecks > 0 || payload.lap > 0 ||
+        CountFromTracked(tracked, "hug") > 0 || CountFromTracked(tracked, "sit") > 0 ||
+        CountFromTracked(tracked, "thigh") > 0 || CountFromTracked(tracked, "feetup") > 0;
+    const int  teaseCount = payload.flicks + payload.pinches + payload.boops + payload.pokes;
+
+    // Skip only truly empty/accidental instant-cancel scenes with zero touches and negligible duration.
+    // Note: Awww! reports secondsTouched=0.0 for discrete touches (flicks/pokes/boops/pinches/pecks),
+    // so any recorded touch always persists a summary.
+    const bool hasAnyTouches = payload.gentle > 0 || payload.rough > 0 || teaseCount > 0 ||
+                               payload.chin > 0 || hadNotableTouch || (tracked && tracked->totalTouches > 0);
+    if (!isConflict && !hasAnyTouches && payload.secondsTouched < cfg.MinEndSummarySeconds()) {
+        SKSE::log::debug("Awww_SceneEnded: skipping trivial zero-touch scene ({:.1f}s)", payload.secondsTouched);
+        return;
+    }
+
+    const std::string summary = SummaryBuilder::BuildSceneEndSummary(playerName, npcName, payload, tracked);
+    SKSE::log::info("Awww_SceneEnded: persisting summary for '{}': {}", npcName, summary);
+    SkyrimNetIntegration::RegisterPersistentSummary(npc, player, summary);
+
+    // Determine whether this ending qualifies as notable
+    const bool isNotableSession =
+        hadNotableTouch ||
+        payload.asleep ||
+        payload.rough > 0 ||
+        teaseCount >= 2 ||
+        (payload.secondsTouched >= static_cast<float>(cfg.EndIntimateMinSeconds()) && payload.end == "left");
+
+    // Optional first-class SkyrimNet memory on notable endings
+    if (cfg.AddMemoryOnNotableEnd() && (isConflict || isNotableSession)) {
+        const std::string memType    = isConflict ? "EXPERIENCE" : "RELATIONSHIP";
+        const float       importance = (payload.end == "fight") ? 0.75f : (isConflict || payload.french > 0 ? 0.6f : 0.45f);
+        SkyrimNetIntegration::AddNotableMemory(npc, player, summary, importance, memType, payload.mood);
+    }
+
+    // Optional spoken closing reaction (never wake/force speech if NPC fell asleep)
+    if (!cfg.EnableEndNarration() || cfg.MuteSpokenReactions() || payload.asleep) {
+        return;
+    }
+
+    bool shouldReact = false;
+    if (payload.end == "fight" && cfg.EndReactOnFight()) {
+        shouldReact = true;
+    } else if (payload.end == "enough" && cfg.EndReactOnEnough()) {
+        shouldReact = true;
+    } else if (isNotableSession && cfg.EndReactOnIntimate()) {
+        shouldReact = true;
+    }
+
+    if (shouldReact && !SkyrimNetIntegration::IsActorBusyOrSpeaking(npc)) {
+        // Conflict endings bypass normal touch cooldown; notable endings use a shorter guard (in-flight only)
+        const int endCooldown = isConflict ? 0 : std::min(4, cfg.TouchCooldownSeconds());
+        if (SceneTracker::GetSingleton().CanTriggerSpokenReaction(a_actorId, endCooldown)) {
+            const std::string cue = SummaryBuilder::BuildSceneEndCue(playerName, npcName, payload, tracked);
+            SkyrimNetIntegration::DispatchEphemeralReaction(npc, player, "scene_ended", payload.end, cue, summary);
+        }
+    }
+}
+
+}  // namespace AwwwNet

@@ -1,0 +1,206 @@
+plugin:
+  name: "AwwwNet"
+  version: "1.0.0"
+  description: "Awww! (head pats, kisses, hugs, lap & sit affection) integration for SkyrimNet."
+  icon: "💛"
+
+schema:
+  fields:
+    # General
+    - name: "Enable AwwwNet"
+      path: "awww.general.enabled"
+      type: "bool"
+      description: "Master switch for Awww! event handling, context tracking, reactions, and NPC refusal/interruption actions."
+      defaultValue: true
+      category: "General"
+    - name: "Mute spoken reactions"
+      path: "awww.general.muteSpokenReactions"
+      type: "bool"
+      description: "Silence all automatic DirectNarration spoken reactions during and after Awww! scenes while continuing to log silent touch context and end-of-scene summaries."
+      defaultValue: false
+      category: "General"
+    - name: "Log level"
+      path: "awww.general.logLevel"
+      type: "select"
+      description: "Controls log verbosity written to AwwwNet.log. Use 'info' for normal play and 'debug' when troubleshooting."
+      options:
+        - "debug"
+        - "info"
+        - "warn"
+        - "error"
+      defaultValue: "info"
+      category: "General"
+
+    # Timing & Throttling
+    - name: "Mid-scene touch reaction cooldown (seconds)"
+      path: "awww.throttling.touchCooldownSeconds"
+      type: "int"
+      min: 0
+      max: 120
+      defaultValue: 12
+      description: "Minimum seconds between spoken DirectNarration reactions to notable touches for the same NPC. Touches arriving during cooldown still update silent context."
+      category: "Timing & Throttling"
+    - name: "In-flight reaction guard (seconds)"
+      path: "awww.throttling.inFlightGuardSeconds"
+      type: "int"
+      min: 1
+      max: 30
+      defaultValue: 6
+      description: "Suppresses new spoken reactions for this many seconds after triggering one (or until the NPC emits dialogue), preventing overlapping TTS requests."
+      category: "Timing & Throttling"
+    - name: "Minimum duration for end summary (seconds)"
+      path: "awww.throttling.minEndSummarySeconds"
+      type: "float"
+      min: 0
+      max: 30
+      defaultValue: 1.5
+      description: "Ignore brief/accidental scenes shorter than this with no notable touches. Conflict endings ('had enough' / 'fight') are always recorded."
+      category: "Timing & Throttling"
+    - name: "Silent context TTL (seconds)"
+      path: "awww.throttling.shortLivedTtlSeconds"
+      type: "int"
+      min: 15
+      max: 300
+      defaultValue: 90
+      description: "How long keyed silent touch context entries stay visible in SkyrimNet scene context."
+      category: "Timing & Throttling"
+
+    # Scene Start & End Narration
+    - name: "React when scene starts"
+      path: "awww.narration.enableStartNarration"
+      type: "bool"
+      defaultValue: false
+      description: "Trigger a spoken DirectNarration reaction the instant an Awww! scene begins. Disabled by default so it does not collide with the first touch reaction right after."
+      category: "Scene Start & End"
+    - name: "Enable mid-scene touch reactions"
+      path: "awww.narration.enableTouchNarration"
+      type: "bool"
+      defaultValue: true
+      description: "Allow notable touches during an Awww! scene to trigger spoken DirectNarration reactions (subject to cooldown and per-category toggles)."
+      category: "Scene Start & End"
+    - name: "Enable end-of-scene reactions"
+      path: "awww.narration.enableEndNarration"
+      type: "bool"
+      defaultValue: true
+      description: "Allow notable scene endings to trigger a closing spoken reaction (never wakes an NPC who fell asleep)."
+      category: "Scene Start & End"
+    - name: "End reaction: NPC had enough"
+      path: "awww.narration.endReactOnEnough"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger a spoken reaction when the NPC ends the scene because they had enough (end=enough)."
+      category: "Scene Start & End"
+    - name: "End reaction: NPC picked a fight"
+      path: "awww.narration.endReactOnFight"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger a spoken reaction when the NPC snaps into a fistfight (end=fight)."
+      category: "Scene Start & End"
+    - name: "End reaction: Intimate / affectionate session"
+      path: "awww.narration.endReactOnIntimate"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger a closing spoken reaction after a notable affectionate session (kisses, hugs, lap, sit, or prolonged gentle touching)."
+      category: "Scene Start & End"
+    - name: "Notable session minimum duration (seconds)"
+      path: "awww.narration.endIntimateMinSeconds"
+      type: "int"
+      min: 3
+      max: 180
+      defaultValue: 10
+      description: "Minimum duration for a normal gentle patting session to trigger an end-of-scene reaction (kisses, hugs, lap, sit, and thigh touches always qualify)."
+      category: "Scene Start & End"
+    - name: "Create long-term memory on notable endings"
+      path: "awww.narration.addMemoryOnNotableEnd"
+      type: "bool"
+      defaultValue: false
+      description: "In addition to the persistent event summary, store a first-class vector memory for the NPC after conflict endings or notable affectionate sessions."
+      category: "Scene Start & End"
+
+    # Touch Categories (Mid-Scene Spoken Reactions)
+    - name: "React to first head pat"
+      path: "awww.touches.firstPat"
+      type: "bool"
+      defaultValue: true
+      description: "Speak on the first head pat of a scene (pat, count=1). Subsequent repeated pats always log silently."
+      category: "Touch Categories"
+    - name: "React to kisses (kiss, french, peck)"
+      path: "awww.touches.kisses"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger spoken reactions for held kisses, French kisses, and quick pecks."
+      category: "Touch Categories"
+    - name: "React to gentle face & ear touches (chin, caress, ears)"
+      path: "awww.touches.affectionateFace"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger spoken reactions for chin lifts, cheek caresses, and ear scratches."
+      category: "Touch Categories"
+    - name: "React to playful teases (boop, flick, pinch)"
+      path: "awww.touches.playfulTease"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger spoken reactions for nose boops, forehead flicks, and cheek pinches."
+      category: "Touch Categories"
+    - name: "React to cheek pokes (poke)"
+      path: "awww.touches.poke"
+      type: "bool"
+      defaultValue: false
+      description: "When disabled (default), cheek pokes log silently to context without triggering spoken TTS."
+      category: "Touch Categories"
+    - name: "React to close actions (hug, lap, sit, feetup, thigh)"
+      path: "awww.touches.closeActions"
+      type: "bool"
+      defaultValue: true
+      description: "Trigger spoken reactions for hugs, lying in lap, sitting together, putting feet up, and thigh touches."
+      category: "Touch Categories"
+
+    # NPC Agency (Refusals & Interruptions)
+    - name: "Allow NPCs to interrupt ongoing touches"
+      path: "awww.actions.allowInterrupt"
+      type: "bool"
+      defaultValue: true
+      description: "Expose Awww_InterruptTouch so NPCs can pull back from an ongoing touch/hug/lap/sit or end the scene immediately if they object."
+      category: "NPC Agency"
+    - name: "Allow NPCs to refuse future touches"
+      path: "awww.actions.allowRefuse"
+      type: "bool"
+      defaultValue: true
+      description: "Expose Awww_RefuseTouch so NPCs can refuse specific touches or groups (persisted across saves via SKSE co-save)."
+      category: "NPC Agency"
+    - name: "Allow NPCs to lift refusals"
+      path: "awww.actions.allowLiftRefusal"
+      type: "bool"
+      defaultValue: true
+      description: "Expose Awww_AllowTouch so NPCs with active refusals can lift them when they warm up or forgive the player."
+      category: "NPC Agency"
+    - name: "Allow setting refusals outside active scenes"
+      path: "awww.actions.allowRefuseOutsideScene"
+      type: "bool"
+      defaultValue: true
+      description: "Allow nearby NPCs to proactively set touch boundaries during regular conversation even when not currently in an Awww! scene."
+      category: "NPC Agency"
+    - name: "Outside-scene refusal proximity radius"
+      path: "awww.actions.refuseOutsideSceneRadius"
+      type: "int"
+      min: 100
+      max: 3000
+      defaultValue: 600
+      description: "Maximum distance (in game units) from the player at which an NPC outside an Awww! scene can call Awww_RefuseTouch."
+      category: "NPC Agency"
+    - name: "Default refusal duration (seconds)"
+      path: "awww.actions.defaultRefusalSeconds"
+      type: "int"
+      min: 0
+      max: 86400
+      defaultValue: 600
+      description: "Duration used when an NPC refuses a touch without specifying a duration. 0 = indefinite until the NPC explicitly allows it again."
+      category: "NPC Agency"
+    - name: "Maximum refusal duration cap (seconds)"
+      path: "awww.actions.maxRefusalSeconds"
+      type: "int"
+      min: 0
+      max: 86400
+      defaultValue: 0
+      description: "Upper limit on NPC refusal durations. Set to 0 to allow indefinite refusals; set > 0 to cap all durations and disallow indefinite refusals."
+      category: "NPC Agency"

@@ -1,0 +1,39 @@
+{% set npcData = decnpc(npc.UUID) %}
+{% if not npcData.isVirtual %}
+    {% set cueData = awww_transient_cue(npc.UUID) %}
+    {% if cueData and cueData.hasCue %}
+        {% set playerName = decnpc(player.UUID).name %}
+        {% if cueData.type == "scene_started" %}
+**Immediate Moment (Physical Affection Starting):** {{ cueData.cue }}
+React naturally and briefly in character to {{ playerName }} stepping close and initiating physical affection. If unwelcome, {{ npcData.name }} can object and pull away with `Awww_InterruptTouch` or set a boundary with `Awww_RefuseTouch`.
+        {% elif cueData.type == "touch" %}
+            {% if cueData.touchKey == "kiss" or cueData.touchKey == "french" or cueData.touchKey == "peck" %}
+**Immediate Physical Contact (Kiss):** {{ cueData.cue }}
+React immediately and honestly in character to the kiss — tenderness, warmth, flustered surprise, or firm objection depending on {{ npcData.name }}'s feelings toward {{ playerName }}. If unwanted, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+            {% elif cueData.touchKey == "hug" or cueData.touchKey == "lap" or cueData.touchKey == "sit" or cueData.touchKey == "feetup" or cueData.touchKey == "thigh" %}
+**Immediate Physical Closeness:** {{ cueData.cue }}
+React naturally in character to settling into this close physical gesture with {{ playerName }}. If uncomfortable or unwelcome, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+            {% elif cueData.touchKey == "boop" or cueData.touchKey == "flick" or cueData.touchKey == "pinch" or cueData.touchKey == "poke" %}
+**Immediate Playful Touch:** {{ cueData.cue }}
+Give a quick, natural in-character reaction to this playful or cheeky gesture — amused, flustered, indignant, or annoyed depending on {{ npcData.name }}'s temperament. If it crosses the line, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+            {% else %}
+**Immediate Physical Touch:** {{ cueData.cue }}
+React briefly and naturally in character to this physical touch from {{ playerName }}. If unwelcome, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+            {% endif %}
+        {% elif cueData.type == "scene_ended" %}
+            {% if cueData.touchKey == "fight" %}
+**Boundary Broken — Brawl Started:** {{ cueData.cue }}
+{{ npcData.name }} has completely lost patience and is throwing fists — let out a sharp, angry in-character reaction.
+            {% elif cueData.touchKey == "enough" %}
+**Affection Ended — Had Enough:** {{ cueData.cue }}
+{{ npcData.name }} had enough and ended the interaction — react bluntly in character and consider setting a boundary with `Awww_RefuseTouch` if they don't want {{ playerName }} trying again soon.
+            {% else %}
+**Moment Just Ended:** {{ cueData.cue }}
+Offer a brief, natural closing remark or lingering thought fitting how that close moment with {{ playerName }} felt.
+            {% endif %}
+        {% else %}
+**Immediate Moment:** {{ cueData.cue }}
+React briefly and naturally in character.
+        {% endif %}
+    {% endif %}
+{% endif %}

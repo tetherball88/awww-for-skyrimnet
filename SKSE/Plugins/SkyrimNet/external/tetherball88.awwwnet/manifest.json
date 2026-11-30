@@ -1,0 +1,25 @@
+{
+    "id": "tetherball88.awwwnet",
+    "type": "bundle",
+    "title": "Awww for SkyrimNet",
+    "tagline": "AI dialogue reactions, memory summaries, and NPC boundary agency for Awww! head pats and physical affection.",
+    "description": "Integrates Awww! (v2.2.1+) with SkyrimNet so NPCs react naturally to head pats, kisses, hugs, lap resting, sitting together, and playful touches, remember completed affectionate encounters, and can set, lift, or interrupt physical boundaries in character.",
+    "author": "tetherball88",
+    "tags": [
+        "awww",
+        "affection",
+        "immersion",
+        "dialogue"
+    ],
+    "nsfw": false,
+    "icon": "heart",
+    "version": "1.0.0",
+    "min_skyrimnet_version": "0.25.0",
+    "mods": [
+        {
+            "name": "Awww!",
+            "file": "Awww.esp",
+            "required": true
+        }
+    ]
+}

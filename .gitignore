@@ -1,0 +1,11 @@
+.vscode
+.github/*
+!.github/workflows/*
+meta.ini
+*.code-workspace
+.claude/settings.local.json
+/SKSE_Source/build
+/SKSE_Source/install
+crash-*.log
+SKSE/Plugins/*.pdb
+Awww for SkyrimNet.7z

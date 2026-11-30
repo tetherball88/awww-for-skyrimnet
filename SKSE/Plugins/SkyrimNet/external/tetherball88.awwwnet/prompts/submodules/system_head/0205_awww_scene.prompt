@@ -1,0 +1,28 @@
+{% set npcData = decnpc(npc.UUID) %}
+{% if not npcData.isVirtual %}
+    {% set awwwScene = awww_active_scene(npc.UUID) %}
+    {% set awwwRefusals = awww_active_refusals(npc.UUID) %}
+    {% if (awwwScene and awwwScene.active) or (awwwRefusals and awwwRefusals.hasRefusals) %}
+        {% set playerName = decnpc(player.UUID).name %}
+### Physical Affection & Boundaries (Awww!)
+        {% if awwwScene and awwwScene.active %}
+- **Current Interaction:** {{ playerName }} is currently up close with **{{ npcData.name }}** in a physical affection / head-patting interaction{% if awwwScene.insideSit %} while sitting closely together{% elif awwwScene.seated %} while {{ npcData.name }} is seated{% endif %}.
+            {% if awwwScene.asleep %}
+- {{ npcData.name }} is currently asleep during this interaction.
+            {% endif %}
+            {% if awwwScene.lastTouch and awwwScene.lastTouch != "" %}
+- **Most Recent Contact:** {{ awwwScene.lastTouchLabel }}{% if awwwScene.lastTouchHeld %} (held/lingering){% endif %}.
+            {% endif %}
+- **Agency:** Respond naturally according to {{ npcData.name }}'s personality, mood, and relationship with {{ playerName }}. If this physical contact is unwelcome or crosses a line, {{ npcData.name }} may immediately pull away using `Awww_InterruptTouch` or set a boundary with `Awww_RefuseTouch`.
+        {% endif %}
+        {% if awwwRefusals and awwwRefusals.hasRefusals %}
+- **Active Physical Boundaries:** {{ npcData.name }} is currently refusing **{{ awwwRefusals.summary }}** from {{ playerName }}.
+            {% for item in awwwRefusals.items %}
+                {% if item.reason and item.reason != "" and loop.index <= 3 %}
+  - *{{ item.label }}:* "{{ item.reason }}"{% if item.indefinite %} (until lifted){% else %} (~{{ item.remainingMinutes }} min left){% endif %}
+                {% endif %}
+            {% endfor %}
+- If {{ npcData.name }} genuinely warms up, forgives {{ playerName }}, or changes their mind, they can lift these boundaries with `Awww_AllowTouch`.
+        {% endif %}
+    {% endif %}
+{% endif %}

@@ -1,0 +1,622 @@
+#include "PCH.h"
+
+#include "SkyrimNetIntegration.h"
+#include "AwwwBridge.h"
+#include "Config.h"
+#include "RefusalManager.h"
+#include "SceneTracker.h"
+#include "SummaryBuilder.h"
+
+#pragma warning(push, 0)
+#include "api/SkyrimNet_PublicAPI.h"
+#pragma warning(pop)
+
+#include <cmath>
+#include <format>
+
+namespace AwwwNet::SkyrimNetIntegration {
+
+namespace {
+
+bool g_dialogueCallbacksRegistered = false;
+
+std::string GetSafeActorName(RE::Actor* a_actor, const char* a_fallback = "Someone") {
+    if (!a_actor) return a_fallback;
+    if (const char* name = a_actor->GetDisplayFullName(); name && name[0] != '\0') {
+        return name;
+    }
+    if (const char* name = a_actor->GetName(); name && name[0] != '\0') {
+        return name;
+    }
+    return a_fallback;
+}
+
+bool IsHumanoidAdultNpc(RE::Actor* a_actor) {
+    if (!a_actor || a_actor->IsPlayerRef()) return false;
+    if (a_actor->IsDead() || a_actor->IsChild() || a_actor->IsInCombat()) return false;
+
+    static RE::BGSKeyword* s_actorTypeNpc = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("ActorTypeNPC");
+    if (s_actorTypeNpc && !a_actor->HasKeyword(s_actorTypeNpc)) {
+        return false;
+    }
+    return true;
+}
+
+bool IsNearPlayer(RE::Actor* a_actor, float a_maxDistance) {
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!a_actor || !player) return false;
+    if (a_actor->GetParentCell() != player->GetParentCell()) {
+        // Both in exterior worldspace: check worldspace match
+        if (!a_actor->GetWorldspace() || a_actor->GetWorldspace() != player->GetWorldspace()) {
+            return false;
+        }
+    }
+    const float distSq = a_actor->GetPosition().GetSquaredDistance(player->GetPosition());
+    return distSq <= (a_maxDistance * a_maxDistance);
+}
+
+void RegisterDecoratorSafe(const char* a_name,
+                           const char* a_description,
+                           std::function<std::string(RE::Actor*)> a_callback) {
+    if (!PublicRegisterDecorator) return;
+    if (PublicRegisterDecorator(a_name, a_description, std::move(a_callback))) {
+        SKSE::log::info("SkyrimNetIntegration: registered decorator '{}'", a_name);
+    } else {
+        SKSE::log::error("SkyrimNetIntegration: failed to register decorator '{}'", a_name);
+    }
+}
+
+void DispatchPapyrusShortLived(RE::FormID a_npcId,
+                               RE::FormID a_playerId,
+                               const std::string& a_eventId,
+                               const std::string& a_description,
+                               int a_ttlMs) {
+    auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+    if (!vm) return;
+
+    auto* npc    = a_npcId ? RE::TESForm::LookupByID<RE::Actor>(a_npcId) : nullptr;
+    auto* player = a_playerId ? RE::TESForm::LookupByID<RE::Actor>(a_playerId) : RE::PlayerCharacter::GetSingleton();
+    if (!npc) return;
+
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> nullCb;
+    auto evId   = RE::BSFixedString(a_eventId);
+    auto evType = RE::BSFixedString("awww_touch");
+    auto desc   = RE::BSFixedString(a_description);
+    auto data   = RE::BSFixedString("");
+    std::int32_t ttl = a_ttlMs;
+
+    vm->DispatchStaticCall(
+        "SkyrimNetApi",
+        "RegisterShortLivedEvent",
+        RE::MakeFunctionArguments(
+            std::move(evId), std::move(evType), std::move(desc), std::move(data),
+            std::move(ttl), std::move(npc), std::move(player)),
+        nullCb);
+}
+
+// =============================================================================
+// SkyrimNet Custom C++ Actions
+// =============================================================================
+
+bool ExecuteInterruptTouch(RE::Actor* a_actor, std::string a_jsonParams) {
+    if (!a_actor || !AwwwBridge::IsConnected()) return false;
+
+    const auto j = nlohmann::json::parse(a_jsonParams, nullptr, false);
+    std::string reason;
+    bool        endScene = false;
+    if (j.is_object()) {
+        if (j.contains("reason") && j["reason"].is_string()) {
+            reason = j["reason"].get<std::string>();
+        }
+        if (j.contains("end_scene") && j["end_scene"].is_boolean()) {
+            endScene = j["end_scene"].get<bool>();
+        }
+    }
+
+    const RE::FormID actorId = a_actor->GetFormID();
+    const bool       ok      = AwwwBridge::Interrupt(actorId, reason, endScene);
+    SKSE::log::info("Action Awww_InterruptTouch: actor='{}' (0x{:08X}) end_scene={} reason='{}' -> ok={}",
+                    GetSafeActorName(a_actor), actorId, endScene, reason, ok);
+
+    if (ok) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const std::string npcName    = GetSafeActorName(a_actor);
+        const std::string playerName = GetSafeActorName(player, "the player");
+        std::string       note       = npcName + (endScene ? " ended the affectionate interaction with "
+                                                           : " pulled back from " + playerName + "'s touch");
+        if (endScene) {
+            note += playerName;
+        }
+        if (!reason.empty()) {
+            note += " (" + reason + ")";
+        }
+        note += ".";
+        RegisterSilentContext(a_actor, player, note, "action");
+    }
+
+    return ok;
+}
+
+bool ExecuteRefuseTouch(RE::Actor* a_actor, std::string a_jsonParams) {
+    if (!a_actor || !AwwwBridge::IsConnected()) return false;
+
+    const auto j = nlohmann::json::parse(a_jsonParams, nullptr, false);
+    if (!j.is_object()) return false;
+
+    std::string what;
+    std::string reason;
+    float       duration = Config::GetSingleton().DefaultRefusalSeconds();
+
+    if (j.contains("what") && j["what"].is_string()) {
+        what = j["what"].get<std::string>();
+    }
+    if (j.contains("reason") && j["reason"].is_string()) {
+        reason = j["reason"].get<std::string>();
+    }
+    if (j.contains("duration_seconds") && j["duration_seconds"].is_number()) {
+        duration = std::max(0.0f, j["duration_seconds"].get<float>());
+    }
+
+    const RE::FormID         actorId = a_actor->GetFormID();
+    std::vector<std::string> appliedKeys;
+    const bool ok = RefusalManager::GetSingleton().ApplyRefusal(actorId, what, reason, duration, &appliedKeys);
+    if (!ok) {
+        return false;
+    }
+
+    // If the NPC is currently in a scene and just refused the whole scene (or the current touch),
+    // immediately interrupt the ongoing interaction so the refusal takes visible effect right away.
+    if (auto active = SceneTracker::GetSingleton().GetActiveScene(actorId)) {
+        const bool refusedScene = std::find(appliedKeys.begin(), appliedKeys.end(), "scene") != appliedKeys.end();
+        const bool refusedCurrentTouch = !active->lastTouchKey.empty() &&
+            std::find(appliedKeys.begin(), appliedKeys.end(), active->lastTouchKey) != appliedKeys.end();
+        if (refusedScene) {
+            AwwwBridge::Interrupt(actorId, reason, /*a_endScene=*/true);
+        } else if (refusedCurrentTouch) {
+            AwwwBridge::Interrupt(actorId, reason, /*a_endScene=*/false);
+        }
+    }
+
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    const std::string npcName    = GetSafeActorName(a_actor);
+    const std::string playerName = GetSafeActorName(player, "the player");
+    const std::string summary =
+        SummaryBuilder::FormatRefusalsSummary(RefusalManager::GetSingleton().GetActiveRefusals(actorId));
+    std::string eventMsg = npcName + " set a boundary with " + playerName + " refusing " +
+                           (summary.empty() ? what : summary);
+    if (!reason.empty()) {
+        eventMsg += " (" + reason + ")";
+    }
+    eventMsg += ".";
+    RegisterPersistentSummary(a_actor, player, eventMsg);
+
+    return true;
+}
+
+bool ExecuteAllowTouch(RE::Actor* a_actor, std::string a_jsonParams) {
+    if (!a_actor || !AwwwBridge::IsConnected()) return false;
+
+    const auto j = nlohmann::json::parse(a_jsonParams, nullptr, false);
+    std::string what = "all";
+    if (j.is_object() && j.contains("what") && j["what"].is_string() && !j["what"].get<std::string>().empty()) {
+        what = j["what"].get<std::string>();
+    }
+
+    const RE::FormID         actorId = a_actor->GetFormID();
+    std::vector<std::string> liftedKeys;
+    const bool ok = RefusalManager::GetSingleton().LiftRefusal(actorId, what, &liftedKeys);
+    if (!ok) {
+        return false;
+    }
+
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    const std::string npcName    = GetSafeActorName(a_actor);
+    const std::string playerName = GetSafeActorName(player, "the player");
+    const bool        allLifted  = !RefusalManager::GetSingleton().HasActiveRefusals(actorId);
+    const std::string eventMsg   = allLifted
+        ? (npcName + " lifted their physical boundaries with " + playerName + " and is open to affection again.")
+        : (npcName + " relaxed some physical boundaries with " + playerName + " (" + what + ").");
+    RegisterPersistentSummary(a_actor, player, eventMsg);
+
+    return true;
+}
+
+}  // namespace
+
+bool InitSkyrimNetAPI() {
+    return FindFunctions();
+}
+
+int GetSkyrimNetAPIVersion() {
+    return PublicGetVersion ? PublicGetVersion() : 0;
+}
+
+std::string GetPluginConfigValue(const char* a_plugin, const char* a_path, const char* a_defaultValue) {
+    if (!PublicGetPluginConfigValue) {
+        return a_defaultValue ? a_defaultValue : "";
+    }
+    return PublicGetPluginConfigValue(a_plugin, a_path, a_defaultValue);
+}
+
+void Register() {
+    const int apiVersion = GetSkyrimNetAPIVersion();
+    if (apiVersion <= 0) {
+        SKSE::log::warn("SkyrimNetIntegration::Register: SkyrimNet not connected, skipping registration.");
+        return;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Decorators (v5+)
+    // -------------------------------------------------------------------------
+    if (PublicRegisterDecorator) {
+        RegisterDecoratorSafe(
+            "awww_active_scene",
+            "JSON describing this NPC's currently active Awww! head-pat/affection scene with the player "
+            "(active, rel, lover, seated, asleep, insideSit, lastTouch, lastTouchLabel, lastTouchHeld, "
+            "totalTouches, durationSeconds, recentTouches). Returns {\"active\":false} when idle.",
+            [](RE::Actor* a_actor) -> std::string {
+                if (!a_actor) return R"({"active":false})";
+                auto scene = SceneTracker::GetSingleton().GetActiveScene(a_actor->GetFormID());
+                if (!scene) return R"({"active":false})";
+
+                const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::steady_clock::now() - scene->startedAt).count();
+
+                nlohmann::json j;
+                j["active"]          = true;
+                j["rel"]             = scene->rel;
+                j["lover"]           = scene->lover;
+                j["seated"]          = scene->seated;
+                j["asleep"]          = scene->asleepAtStart || IsActorSleeping(a_actor);
+                j["insideSit"]       = scene->insideSitWithMe;
+                j["lastTouch"]       = scene->lastTouchKey;
+                j["lastTouchLabel"]  = scene->lastTouchKey.empty()
+                                           ? ""
+                                           : std::string(AwwwBridge::GetHumanReadableKeyLabel(scene->lastTouchKey));
+                j["lastTouchHeld"]   = scene->lastTouchHeld;
+                j["totalTouches"]    = scene->totalTouches;
+                j["durationSeconds"] = elapsed;
+                j["recentTouches"]   = scene->recentTouches;
+                return j.dump();
+            });
+
+        RegisterDecoratorSafe(
+            "awww_active_refusals",
+            "JSON listing this NPC's currently active Awww! physical touch boundaries/refusals "
+            "(hasRefusals, summary, items[{key, label, reason, indefinite, remainingMinutes}]).",
+            [](RE::Actor* a_actor) -> std::string {
+                if (!a_actor) return R"({"hasRefusals":false,"summary":"","items":[]})";
+                auto refusals = RefusalManager::GetSingleton().GetActiveRefusals(a_actor->GetFormID());
+                if (refusals.empty()) {
+                    return R"({"hasRefusals":false,"summary":"","items":[]})";
+                }
+
+                nlohmann::json j;
+                j["hasRefusals"] = true;
+                j["summary"]     = SummaryBuilder::FormatRefusalsSummary(refusals);
+                auto items       = nlohmann::json::array();
+                for (const auto& r : refusals) {
+                    items.push_back({
+                        {"key", r.key},
+                        {"label", std::string(AwwwBridge::GetHumanReadableKeyLabel(r.key))},
+                        {"reason", r.reason},
+                        {"indefinite", r.indefinite},
+                        {"remainingMinutes", r.indefinite ? 0 : static_cast<int>(std::ceil(r.remainingSeconds / 60.0f))}
+                    });
+                }
+                j["items"] = std::move(items);
+                return j.dump();
+            });
+
+        RegisterDecoratorSafe(
+            "awww_transient_cue",
+            "One-shot transient reaction cue for an Awww! touch or scene ending "
+            "({hasCue, type, touchKey, cue}). Auto-cleared once the NPC speaks.",
+            [](RE::Actor* a_actor) -> std::string {
+                if (!a_actor) return R"({"hasCue":false,"type":"","touchKey":"","cue":""})";
+                auto cue = SceneTracker::GetSingleton().GetTransientCue(a_actor->GetFormID());
+                if (!cue) {
+                    return R"({"hasCue":false,"type":"","touchKey":"","cue":""})";
+                }
+                nlohmann::json j;
+                j["hasCue"]   = true;
+                j["type"]     = cue->type;
+                j["touchKey"] = cue->touchKey;
+                j["cue"]      = cue->cue;
+                return j.dump();
+            });
+    } else {
+        SKSE::log::warn("SkyrimNetIntegration::Register: PublicRegisterDecorator unavailable (SkyrimNet v5+ required).");
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Native C++ Actions (v2+)
+    // -------------------------------------------------------------------------
+    if (PublicRegisterCPPAction) {
+        const std::string interruptSchema = R"({
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "Short in-character note shown to the player explaining why you pulled back (e.g. 'She pulls back, flustered.' or 'Not right now.')."
+                },
+                "end_scene": {
+                    "type": "boolean",
+                    "description": "Set true to end the entire patting/affection scene immediately; false to only stop the current touch, hug, lap, or sit."
+                }
+            },
+            "required": ["reason"]
+        })";
+
+        const bool regInterrupt = PublicRegisterCPPAction(
+            "Awww_InterruptTouch",
+            "Immediately stop or pull away from the player's current physical touch, head pat, kiss, hug, lap rest, "
+            "or sitting-together moment, or end the entire affection scene right now. Use ONLY when you want the "
+            "player to stop touching you right this moment.",
+            [](RE::Actor* a_actor) -> bool {
+                if (!Config::GetSingleton().Enabled() || !Config::GetSingleton().AllowInterruptAction()) return false;
+                if (!AwwwBridge::IsConnected() || !IsHumanoidAdultNpc(a_actor)) return false;
+                return SceneTracker::GetSingleton().IsActorInActiveScene(a_actor->GetFormID());
+            },
+            ExecuteInterruptTouch,
+            "",
+            "CPP",
+            60,
+            interruptSchema,
+            "",
+            "",
+            "awww,affection,boundary");
+
+        const std::string refuseSchema = R"({
+            "type": "object",
+            "properties": {
+                "what": {
+                    "type": "string",
+                    "description": "Space-separated touch keys or groups to refuse. Groups: 'all', 'touches', 'kisses', 'face', 'actions'. Keys: 'scene', 'pat', 'kiss', 'french', 'peck', 'chin', 'caress', 'poke', 'pinch', 'flick', 'boop', 'ears', 'hug', 'lap', 'sit', 'feetup', 'thigh'."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Short in-character note shown to the player if they try that touch (e.g. 'She is still upset with you.' or 'Not in public.')."
+                },
+                "duration_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Optional duration in seconds. Omit for default cooldown; pass 0 for indefinite until you explicitly allow it again."
+                }
+            },
+            "required": ["what", "reason"]
+        })";
+
+        const bool regRefuse = PublicRegisterCPPAction(
+            "Awww_RefuseTouch",
+            "Set a physical boundary refusing specific touches or all physical affection from the player (such as "
+            "kisses, hugs, face touches, head pats, lap resting, sitting together, or the whole affection scene). "
+            "Use when upset, uncomfortable, annoyed, wanting space, or establishing personal boundaries.",
+            [](RE::Actor* a_actor) -> bool {
+                if (!Config::GetSingleton().Enabled() || !Config::GetSingleton().AllowRefuseAction()) return false;
+                if (!AwwwBridge::IsConnected() || !IsHumanoidAdultNpc(a_actor)) return false;
+                if (SceneTracker::GetSingleton().IsActorInActiveScene(a_actor->GetFormID())) return true;
+                if (!Config::GetSingleton().AllowRefuseOutsideScene()) return false;
+                return IsNearPlayer(a_actor, Config::GetSingleton().RefuseOutsideSceneRadius());
+            },
+            ExecuteRefuseTouch,
+            "",
+            "CPP",
+            50,
+            refuseSchema,
+            "",
+            "",
+            "awww,affection,boundary");
+
+        const std::string allowSchema = R"({
+            "type": "object",
+            "properties": {
+                "what": {
+                    "type": "string",
+                    "description": "Space-separated touch keys or groups to allow again ('all', 'touches', 'kisses', 'face', 'actions', or individual keys)."
+                }
+            },
+            "required": ["what"]
+        })";
+
+        const bool regAllow = PublicRegisterCPPAction(
+            "Awww_AllowTouch",
+            "Lift previously set physical touch boundaries so the player can pat, hug, kiss, or be physically "
+            "affectionate with you again. Use when you have forgiven the player, warmed up, or changed your mind.",
+            [](RE::Actor* a_actor) -> bool {
+                if (!Config::GetSingleton().Enabled() || !Config::GetSingleton().AllowLiftRefusalAction()) return false;
+                if (!AwwwBridge::IsConnected() || !IsHumanoidAdultNpc(a_actor)) return false;
+                return RefusalManager::GetSingleton().HasActiveRefusals(a_actor->GetFormID());
+            },
+            ExecuteAllowTouch,
+            "",
+            "CPP",
+            50,
+            allowSchema,
+            "",
+            "",
+            "awww,affection,boundary");
+
+        SKSE::log::info("SkyrimNetIntegration: registered C++ actions (Interrupt={}, Refuse={}, Allow={})",
+                        regInterrupt, regRefuse, regAllow);
+    } else {
+        SKSE::log::warn("SkyrimNetIntegration::Register: PublicRegisterCPPAction unavailable.");
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Dialogue Event Callbacks (auto-clear transient cue & in-flight guard)
+    // -------------------------------------------------------------------------
+    if (!g_dialogueCallbacksRegistered && PublicRegisterEventCallback) {
+        auto onDialogue = [](const char* a_eventJson) {
+            if (!a_eventJson || a_eventJson[0] == '\0') return;
+            const auto j = nlohmann::json::parse(a_eventJson, nullptr, false);
+            if (!j.is_object()) return;
+
+            std::uint32_t formId = 0;
+            if (j.contains("originatingActorFormId") && j["originatingActorFormId"].is_number_unsigned()) {
+                formId = j["originatingActorFormId"].get<std::uint32_t>();
+            } else if (j.contains("originatingActorUUID") && j["originatingActorUUID"].is_number_unsigned() &&
+                       PublicUUIDToFormID) {
+                formId = PublicUUIDToFormID(j["originatingActorUUID"].get<std::uint64_t>());
+            }
+            if (formId != 0) {
+                SceneTracker::GetSingleton().OnActorDialogueEmitted(static_cast<RE::FormID>(formId));
+            }
+        };
+
+        const std::uint64_t cb1 = PublicRegisterEventCallback("dialogue", onDialogue);
+        const std::uint64_t cb2 = PublicRegisterEventCallback("dialogue_npc", onDialogue);
+        g_dialogueCallbacksRegistered = (cb1 != 0 || cb2 != 0);
+        SKSE::log::info("SkyrimNetIntegration: registered dialogue callbacks (dialogue={}, dialogue_npc={})", cb1, cb2);
+    }
+}
+
+bool IsActorSleeping(RE::Actor* a_actor) {
+    if (!a_actor) return false;
+    const auto sleepState = a_actor->AsActorState()->GetSitSleepState();
+    return sleepState == RE::SIT_SLEEP_STATE::kIsSleeping ||
+           sleepState == RE::SIT_SLEEP_STATE::kWaitingForSleepAnim;
+}
+
+bool IsActorVoicePlaying(RE::Actor* a_actor) {
+    if (!a_actor) return false;
+    if (auto* proc = a_actor->GetActorRuntimeData().currentProcess) {
+        if (auto* high = proc->high) {
+            // soundHandles[0] is the actor's active dialogue voice handle
+            if (high->soundHandles[0].IsValid() && high->soundHandles[0].IsPlaying()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool IsActorBusyOrSpeaking(RE::Actor* a_actor) {
+    if (!a_actor) return true;
+    if (IsActorSleeping(a_actor)) return true;
+    if (IsActorVoicePlaying(a_actor)) return true;
+    if (PublicIsActorBusy && PublicIsActorBusy(static_cast<std::uint32_t>(a_actor->GetFormID()))) {
+        return true;
+    }
+    return false;
+}
+
+void RegisterSilentContext(RE::Actor* a_npc,
+                           RE::Actor* a_player,
+                           const std::string& a_description,
+                           const std::string& a_keySuffix) {
+    if (!a_npc || a_description.empty()) return;
+
+    const RE::FormID  npcId    = a_npc->GetFormID();
+    const RE::FormID  playerId = a_player ? a_player->GetFormID() : 0x14;
+    const std::string key      = std::format("awww_{}_{:08X}", a_keySuffix, static_cast<std::uint32_t>(npcId));
+    const int         ttlMs    = Config::GetSingleton().ShortLivedTtlSeconds() * 1000;
+
+    DispatchPapyrusShortLived(npcId, playerId, key, a_description, ttlMs);
+}
+
+void DispatchEphemeralReaction(RE::Actor* a_npc,
+                               RE::Actor* a_player,
+                               const std::string& a_cueType,
+                               const std::string& a_touchKey,
+                               const std::string& a_cueText,
+                               const std::string& a_shortLivedDesc) {
+    if (!a_npc || a_cueText.empty()) return;
+
+    const RE::FormID npcId    = a_npc->GetFormID();
+    const RE::FormID playerId = a_player ? a_player->GetFormID() : 0x14;
+
+    SceneTracker::GetSingleton().SetTransientCue(npcId, a_cueType, a_touchKey, a_cueText, 15);
+    SceneTracker::GetSingleton().MarkReactionDispatched(npcId, Config::GetSingleton().InFlightGuardSeconds());
+
+    if (!a_shortLivedDesc.empty()) {
+        RegisterSilentContext(a_npc, a_player, a_shortLivedDesc, "touch");
+    }
+
+    auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+    if (!vm) {
+        SKSE::log::warn("DispatchEphemeralReaction: Papyrus VirtualMachine unavailable.");
+        return;
+    }
+
+    auto* spk = RE::TESForm::LookupByID<RE::Actor>(npcId);
+    auto* tgt = playerId ? RE::TESForm::LookupByID<RE::Actor>(playerId) : RE::PlayerCharacter::GetSingleton();
+    if (!spk) return;
+
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> nullCb;
+    auto emptyContent = RE::BSFixedString("");
+    const bool ok = vm->DispatchStaticCall(
+        "SkyrimNetApi",
+        "DirectNarration",
+        RE::MakeFunctionArguments(std::move(emptyContent), std::move(spk), std::move(tgt)),
+        nullCb);
+
+    SKSE::log::info("DispatchEphemeralReaction: type='{}' touch='{}' npc='{}' (0x{:08X}) -> ok={}",
+                    a_cueType, a_touchKey, GetSafeActorName(a_npc), npcId, ok);
+}
+
+void RegisterPersistentSummary(RE::Actor* a_npc,
+                               RE::Actor* a_player,
+                               const std::string& a_summary) {
+    if (!a_npc || a_summary.empty()) return;
+
+    const std::uint32_t npcId    = static_cast<std::uint32_t>(a_npc->GetFormID());
+    const std::uint32_t playerId = a_player ? static_cast<std::uint32_t>(a_player->GetFormID()) : 0x14u;
+
+    if (PublicRegisterEvent) {
+        const int eventId = PublicRegisterEvent("persistent_generic", a_summary.c_str(), npcId, playerId, nullptr, 0);
+        SKSE::log::debug("RegisterPersistentSummary (C++ API): npc=0x{:08X} eventId={} text='{}'",
+                         npcId, eventId, a_summary);
+        return;
+    }
+
+    // Fallback for SkyrimNet < v11
+    auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+    if (!vm) return;
+
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> nullCb;
+    auto content = RE::BSFixedString(a_summary);
+    auto* spk    = a_npc;
+    auto* tgt    = a_player ? a_player : RE::PlayerCharacter::GetSingleton();
+    vm->DispatchStaticCall(
+        "SkyrimNetApi",
+        "RegisterPersistentEvent",
+        RE::MakeFunctionArguments(std::move(content), std::move(spk), std::move(tgt)),
+        nullCb);
+}
+
+void AddNotableMemory(RE::Actor* a_npc,
+                      RE::Actor* a_player,
+                      const std::string& a_summary,
+                      float a_importance,
+                      const std::string& a_memoryType,
+                      const std::string& a_emotion) {
+    if (!a_npc || a_summary.empty()) return;
+    if (!PublicAddMemory || !PublicIsMemorySystemReady || !PublicIsMemorySystemReady()) return;
+
+    const std::uint32_t npcId    = static_cast<std::uint32_t>(a_npc->GetFormID());
+    const std::uint32_t playerId = a_player ? static_cast<std::uint32_t>(a_player->GetFormID()) : 0x14u;
+
+    std::string location;
+    if (auto* loc = a_npc->GetCurrentLocation(); loc && loc->GetName() && loc->GetName()[0] != '\0') {
+        location = loc->GetName();
+    }
+
+    const nlohmann::json tags    = {"awww", "affection"};
+    const nlohmann::json related = {playerId};
+
+    const int memId = PublicAddMemory(
+        npcId,
+        a_summary.c_str(),
+        std::clamp(a_importance, 0.0f, 1.0f),
+        a_memoryType.c_str(),
+        a_emotion.empty() ? nullptr : a_emotion.c_str(),
+        location.empty() ? nullptr : location.c_str(),
+        tags.dump().c_str(),
+        related.dump().c_str());
+
+    SKSE::log::debug("AddNotableMemory: npc=0x{:08X} memId={} type='{}' emotion='{}'",
+                     npcId, memId, a_memoryType, a_emotion);
+}
+
+}  // namespace AwwwNet::SkyrimNetIntegration
