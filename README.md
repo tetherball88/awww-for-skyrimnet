@@ -4,7 +4,7 @@
 
 Bring your head pats, hugs, kisses, nose boops, and quiet moments together to life!
 
-**Awww for SkyrimNet** connects [Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040) with [SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin) so NPCs actually react out loud to your physical affection, remember those moments later, and decide for themselves when they want to get close — or when they'd rather you back off.
+**Awww for SkyrimNet** connects [Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040) with [SkyrimNet](https://www.nexusmods.com/skyrimspecialedition/mods/198346) so NPCs actually react out loud to your physical affection, remember those moments later, and decide for themselves when they want to get close — or when they'd rather you back off.
 
 - **No ESP slot used** — drop-in mod with zero load-order clutter.
 - **No spam** — smart pacing keeps conversations natural instead of talking over every single stroke.
@@ -30,10 +30,10 @@ Bring your head pats, hugs, kisses, nose boops, and quiet moments together to li
 
 ## 📋 Requirements
 
-- **[SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin)** (Beta 25 or newer)
+- **[SkyrimNet](https://www.nexusmods.com/skyrimspecialedition/mods/198346)** (Beta 25 or newer)
 - **[Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040)** (v2.2.1 or newer)
 - **SKSE64** & **Address Library for SKSE Plugins**
-- **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/177790)** *(optional — recommended)* — displays the Accept / Decline popup when an NPC invites you into an affection scene. Without it, NPC invitations start right away (or you can disable NPC invitations in settings).
+- **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303)** *(optional — recommended)* — displays the Accept / Decline popup when an NPC invites you into an affection scene. Without it, NPC invitations start right away (or you can disable NPC invitations in settings).
 
 ---
 
