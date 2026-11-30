@@ -68,17 +68,36 @@ std::string BuildTouchDescription(const std::string& a_playerName,
                                   const std::string& a_npcName,
                                   const TouchStartedPayload& a_payload);
 
+/// Concise gestures phrase (e.g. "gentle head pats, a cheek poke, and 5 forehead flicks") for Jev mood context.
+std::string BuildGesturesPhrase(const std::string& a_playerName,
+                                const SceneEndedPayload& a_payload,
+                                const std::optional<ActiveScene>& a_tracked);
+
+/// Readable duration label (e.g. "10 seconds", "a brief moment").
+std::string FormatDurationLabel(float a_seconds);
+
+/// Readable ending cause summary for Jev mood context.
+std::string BuildEndingPhrase(const std::string& a_playerName,
+                              const std::string& a_npcName,
+                              const SceneEndedPayload& a_payload);
+
+/// Maps a Jev mood key (e.g. "warm", "flustered") to a natural English phrase.
+std::string MapJevMoodToPhrase(std::string_view a_jevKey);
+
 /// Rich natural-language summary of a completed Awww! scene, merging Awww_SceneEnded with SceneTracker counts.
+/// If a_moodOverride is non-empty (e.g. from Jev Decisions), it replaces Awww!'s built-in mood.
 std::string BuildSceneEndSummary(const std::string& a_playerName,
                                  const std::string& a_npcName,
                                  const SceneEndedPayload& a_payload,
-                                 const std::optional<ActiveScene>& a_tracked);
+                                 const std::optional<ActiveScene>& a_tracked,
+                                 const std::string& a_moodOverride = "");
 
 /// Concise sensory/emotional cue for notable scene endings.
 std::string BuildSceneEndCue(const std::string& a_playerName,
                              const std::string& a_npcName,
                              const SceneEndedPayload& a_payload,
-                             const std::optional<ActiveScene>& a_tracked);
+                             const std::optional<ActiveScene>& a_tracked,
+                             const std::string& a_moodOverride = "");
 
 /// Formats an actor's active refusals into a clean readable phrase for prompts/logs.
 std::string FormatRefusalsSummary(const std::vector<ActiveRefusalSnapshot>& a_refusals);

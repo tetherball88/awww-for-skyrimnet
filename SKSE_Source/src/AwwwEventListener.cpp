@@ -29,14 +29,22 @@ int CountFromTracked(const std::optional<ActiveScene>& a_tracked, const char* a_
 
 }  // namespace
 
-void AwwwEventListener::Register() {
+AwwwEventListener& AwwwEventListener::GetSingleton() {
     static AwwwEventListener instance;
+    return instance;
+}
+
+void AwwwEventListener::Register() {
     if (auto* source = SKSE::GetModCallbackEventSource()) {
-        source->AddEventSink(&instance);
+        source->AddEventSink(&GetSingleton());
         SKSE::log::info("AwwwEventListener: registered for Awww! SKSE ModCallback events.");
     } else {
         SKSE::log::error("AwwwEventListener: SKSE ModCallbackEventSource unavailable.");
     }
+}
+
+void AwwwEventListener::Reset() {
+    GetSingleton().m_sessionEpoch.fetch_add(1, std::memory_order_relaxed);
 }
 
 RE::BSEventNotifyControl AwwwEventListener::ProcessEvent(const SKSE::ModCallbackEvent* a_event,
@@ -199,34 +207,116 @@ void AwwwEventListener::HandleSceneEnded(RE::FormID a_actorId, const std::string
         return;
     }
 
-    const std::string summary = SummaryBuilder::BuildSceneEndSummary(playerName, npcName, payload, tracked);
-    SKSE::log::info("Awww_SceneEnded: persisting summary for '{}': {}", npcName, summary);
+    const std::uint64_t epoch = m_sessionEpoch.load(std::memory_order_relaxed);
+
+    // Use SkyrimNet's fast Jev decision model to judge genuine ending mood from gestures + recent dialogue,
+    // bypassing Awww!'s vanilla RelationshipRank-only mood for custom followers. Sleep and fight endings are
+    // already unambiguous and skip the async call.
+    if (cfg.UseJevMood() &&
+        !payload.asleep &&
+        payload.end != "fight" &&
+        SkyrimNetIntegration::IsJevAvailable()) {
+        const std::string gesturesSummary = SummaryBuilder::BuildGesturesPhrase(playerName, payload, tracked);
+        const std::string durationSummary = SummaryBuilder::FormatDurationLabel(payload.secondsTouched);
+        const std::string endSummary      = SummaryBuilder::BuildEndingPhrase(playerName, npcName, payload);
+
+        const bool queued = SkyrimNetIntegration::EvaluateSceneEndMood(
+            a_actorId,
+            playerName,
+            npcName,
+            gesturesSummary,
+            durationSummary,
+            endSummary,
+            [this, epoch, a_actorId, playerName, npcName, payload, tracked](std::string a_moodKey) {
+                if (auto* taskIF = SKSE::GetTaskInterface()) {
+                    taskIF->AddTask([this,
+                                     epoch,
+                                     a_actorId,
+                                     playerName,
+                                     npcName,
+                                     payload,
+                                     tracked,
+                                     moodKey = std::move(a_moodKey)]() {
+                        FinalizeSceneEnded(epoch, a_actorId, playerName, npcName, payload, tracked, moodKey);
+                    });
+                }
+            });
+
+        if (queued) {
+            SKSE::log::debug("Awww_SceneEnded: queued Jev mood evaluation for '{}' (fallback awww mood='{}').",
+                             npcName, payload.mood);
+            return;
+        }
+    }
+
+    FinalizeSceneEnded(epoch, a_actorId, playerName, npcName, payload, tracked, "");
+}
+
+void AwwwEventListener::FinalizeSceneEnded(std::uint64_t a_epoch,
+                                           RE::FormID a_actorId,
+                                           const std::string& a_playerName,
+                                           const std::string& a_npcName,
+                                           const SceneEndedPayload& a_payload,
+                                           const std::optional<ActiveScene>& a_tracked,
+                                           const std::string& a_moodOverride) {
+    if (a_epoch != m_sessionEpoch.load(std::memory_order_relaxed)) {
+        SKSE::log::debug("Awww_SceneEnded: discarding stale async finalization for '{}' after save load/new game.",
+                         a_npcName);
+        return;
+    }
+
+    const auto& cfg = Config::GetSingleton();
+    if (!cfg.Enabled() || a_actorId == 0) return;
+
+    auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!npc || npc->IsPlayerRef()) return;
+
+    const bool isConflict = (a_payload.end == "enough" || a_payload.end == "fight");
+    const bool hadNotableTouch =
+        a_payload.kisses > 0 || a_payload.french > 0 || a_payload.pecks > 0 || a_payload.lap > 0 ||
+        CountFromTracked(a_tracked, "hug") > 0 || CountFromTracked(a_tracked, "sit") > 0 ||
+        CountFromTracked(a_tracked, "thigh") > 0 || CountFromTracked(a_tracked, "feetup") > 0;
+    const int teaseCount = a_payload.flicks + a_payload.pinches + a_payload.boops + a_payload.pokes;
+
+    const std::string summary =
+        SummaryBuilder::BuildSceneEndSummary(a_playerName, a_npcName, a_payload, a_tracked, a_moodOverride);
+    const char* moodSource = a_moodOverride.empty() ? "awww" : "jev";
+    SKSE::log::info("Awww_SceneEnded: persisting summary for '{}' (moodSource={}): {}",
+                    a_npcName, moodSource, summary);
     SkyrimNetIntegration::RegisterPersistentSummary(npc, player, summary);
 
     // Determine whether this ending qualifies as notable
     const bool isNotableSession =
         hadNotableTouch ||
-        payload.asleep ||
-        payload.rough > 0 ||
+        a_payload.asleep ||
+        a_payload.rough > 0 ||
         teaseCount >= 2 ||
-        (payload.secondsTouched >= static_cast<float>(cfg.EndIntimateMinSeconds()) && payload.end == "left");
+        (a_payload.secondsTouched >= static_cast<float>(cfg.EndIntimateMinSeconds()) && a_payload.end == "left");
 
     // Optional first-class SkyrimNet memory on notable endings
     if (cfg.AddMemoryOnNotableEnd() && (isConflict || isNotableSession)) {
         const std::string memType    = isConflict ? "EXPERIENCE" : "RELATIONSHIP";
-        const float       importance = (payload.end == "fight") ? 0.75f : (isConflict || payload.french > 0 ? 0.6f : 0.45f);
-        SkyrimNetIntegration::AddNotableMemory(npc, player, summary, importance, memType, payload.mood);
+        const float       importance = (a_payload.end == "fight") ? 0.75f
+                                                                  : (isConflict || a_payload.french > 0 ? 0.6f : 0.45f);
+        const std::string emotion    = !a_moodOverride.empty() ? a_moodOverride : a_payload.mood;
+        SkyrimNetIntegration::AddNotableMemory(npc, player, summary, importance, memType, emotion);
     }
 
-    // Optional spoken closing reaction (never wake/force speech if NPC fell asleep)
-    if (!cfg.EnableEndNarration() || cfg.MuteSpokenReactions() || payload.asleep) {
+    // Optional spoken closing reaction (never wake/force speech if NPC fell asleep or already started a new scene)
+    if (!cfg.EnableEndNarration() || cfg.MuteSpokenReactions() || a_payload.asleep) {
+        return;
+    }
+    if (SceneTracker::GetSingleton().IsActorInActiveScene(a_actorId)) {
+        SKSE::log::debug("Awww_SceneEnded: skipping delayed closing reaction for '{}' because a new scene is active.",
+                         a_npcName);
         return;
     }
 
     bool shouldReact = false;
-    if (payload.end == "fight" && cfg.EndReactOnFight()) {
+    if (a_payload.end == "fight" && cfg.EndReactOnFight()) {
         shouldReact = true;
-    } else if (payload.end == "enough" && cfg.EndReactOnEnough()) {
+    } else if (a_payload.end == "enough" && cfg.EndReactOnEnough()) {
         shouldReact = true;
     } else if (isNotableSession && cfg.EndReactOnIntimate()) {
         shouldReact = true;
@@ -236,8 +326,9 @@ void AwwwEventListener::HandleSceneEnded(RE::FormID a_actorId, const std::string
         // Conflict endings bypass normal touch cooldown; notable endings use a shorter guard (in-flight only)
         const int endCooldown = isConflict ? 0 : std::min(4, cfg.TouchCooldownSeconds());
         if (SceneTracker::GetSingleton().CanTriggerSpokenReaction(a_actorId, endCooldown)) {
-            const std::string cue = SummaryBuilder::BuildSceneEndCue(playerName, npcName, payload, tracked);
-            SkyrimNetIntegration::DispatchEphemeralReaction(npc, player, "scene_ended", payload.end, cue, summary);
+            const std::string cue =
+                SummaryBuilder::BuildSceneEndCue(a_playerName, a_npcName, a_payload, a_tracked, a_moodOverride);
+            SkyrimNetIntegration::DispatchEphemeralReaction(npc, player, "scene_ended", a_payload.end, cue, summary);
         }
     }
 }

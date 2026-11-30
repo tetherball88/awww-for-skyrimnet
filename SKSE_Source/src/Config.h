@@ -41,6 +41,7 @@ public:
     bool EndReactOnIntimate() const;
     int  EndIntimateMinSeconds() const;
     bool AddMemoryOnNotableEnd() const;
+    bool UseJevMood() const;
 
     // Mid-Scene Touch Categories (Spoken DirectNarration)
     bool TouchReactFirstPat() const;
@@ -50,7 +51,13 @@ public:
     bool TouchReactPoke() const;
     bool TouchReactCloseActions() const;
 
-    // NPC Agency Actions (Refuse / Allow / Interrupt)
+    // NPC Agency Actions (Begin / End / Interrupt / Refuse / Allow)
+    bool  AllowBeginAction() const;
+    bool  ConfirmBeginAction() const;
+    float BeginMaxDistance() const;
+    int   BeginCooldownSeconds() const;
+    int   BeginDeclineCooldownSeconds() const;
+    bool  AllowEndAction() const;
     bool  AllowInterruptAction() const;
     bool  AllowRefuseAction() const;
     bool  AllowLiftRefusalAction() const;

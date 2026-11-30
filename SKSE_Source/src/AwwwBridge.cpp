@@ -111,6 +111,29 @@ bool Interrupt(RE::FormID a_actorFormId, const std::string& a_reason, bool a_end
         a_endScene);
 }
 
+bool Begin(RE::FormID a_actorFormId) {
+    if (a_actorFormId == 0) return false;
+    auto* target = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_actorFormId);
+    if (!target) {
+        SKSE::log::warn("AwwwBridge::Begin: could not resolve actor 0x{:08X}", a_actorFormId);
+        return false;
+    }
+    auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+    if (!vm) {
+        SKSE::log::warn("AwwwBridge::Begin: Papyrus VirtualMachine unavailable.");
+        return false;
+    }
+
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> nullCb;
+    const bool ok = vm->DispatchStaticCall(
+        "Awww",
+        "Begin",
+        RE::MakeFunctionArguments(std::move(target)),
+        nullCb);
+    SKSE::log::info("AwwwBridge::Begin: dispatched Awww.Begin(0x{:08X}) -> ok={}", a_actorFormId, ok);
+    return ok;
+}
+
 bool IsValidCanonicalKey(std::string_view a_key) {
     return std::find(kAllTouchKeys.begin(), kAllTouchKeys.end(), a_key) != kAllTouchKeys.end();
 }

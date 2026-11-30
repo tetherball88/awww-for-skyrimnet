@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>AwwwNet Confirmation</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: "Segoe UI", "Trebuchet MS", Georgia, serif;
+    color: #efe9dc;
+  }
+
+  #backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8, 8, 10, 0.56);
+  }
+
+  #backdrop.visible {
+    display: flex;
+  }
+
+  .card {
+    width: 440px;
+    max-width: 90vw;
+    background: #17161a;
+    border: 1px solid #6b5a3c;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
+    padding: 24px 26px 22px;
+  }
+
+  .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #c8a86b;
+    margin-bottom: 6px;
+  }
+
+  .title {
+    font-size: 21px;
+    font-weight: 600;
+    color: #f6f0e2;
+    margin-bottom: 12px;
+    line-height: 1.25;
+  }
+
+  .reason {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #d6cebe;
+    background: #201e24;
+    border: 1px solid #35303d;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+  }
+
+  .divider {
+    height: 1px;
+    background: #332d26;
+    margin-bottom: 16px;
+  }
+
+  .actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 9px 18px;
+    cursor: pointer;
+    border: 1px solid #594b36;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+  }
+
+  #btnDecline {
+    background: #26232b;
+    color: #cfc6b6;
+    border-color: #4a4554;
+  }
+
+  #btnDecline:hover, #btnDecline:focus {
+    background: #332f3a;
+    border-color: #776f85;
+    outline: none;
+  }
+
+  #btnAccept {
+    background: #8c6a32;
+    color: #fff9eb;
+    border-color: #c8a86b;
+  }
+
+  #btnAccept:hover, #btnAccept:focus {
+    background: #a57e3c;
+    border-color: #e4c686;
+    outline: none;
+  }
+
+  .hint {
+    margin-top: 12px;
+    font-size: 11px;
+    color: #8f8779;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+  <div id="backdrop" role="dialog" aria-modal="true">
+    <div class="card">
+      <div class="eyebrow">Awww! &bull; Physical Affection</div>
+      <div class="title" id="modalTitle"></div>
+      <div class="reason" id="modalReason"></div>
+      <div class="divider"></div>
+      <div class="actions">
+        <button id="btnDecline" type="button">Decline</button>
+        <button id="btnAccept" type="button">Accept</button>
+      </div>
+      <div class="hint">Enter to Accept &bull; Esc to Decline</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var activeId = 0;
+      var backdrop = document.getElementById("backdrop");
+      var titleEl = document.getElementById("modalTitle");
+      var reasonEl = document.getElementById("modalReason");
+      var btnAccept = document.getElementById("btnAccept");
+      var btnDecline = document.getElementById("btnDecline");
+
+      function respond(accepted) {
+        if (!activeId) return;
+        var id = activeId;
+        activeId = 0;
+        backdrop.classList.remove("visible");
+        if (typeof window.awwwnetAction === "function") {
+          window.awwwnetAction(JSON.stringify({ id: id, accepted: !!accepted }));
+        }
+      }
+
+      window.showAwwwNetConfirm = function (rawJson) {
+        try {
+          var data = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
+          activeId = data && data.id ? data.id : 1;
+          var npcName = (data && data.npcName) ? data.npcName : "Someone";
+          titleEl.textContent = npcName + " wants to get close";
+          var reason = (data && data.reason && data.reason.trim().length > 0)
+            ? data.reason.trim()
+            : (npcName + " is inviting you into an affectionate moment.");
+          reasonEl.textContent = reason;
+          backdrop.classList.add("visible");
+          btnAccept.focus();
+        } catch (e) {
+          respond(false);
+        }
+      };
+
+      window.clearAwwwNetConfirm = function () {
+        activeId = 0;
+        backdrop.classList.remove("visible");
+      };
+
+      btnAccept.addEventListener("click", function () { respond(true); });
+      btnDecline.addEventListener("click", function () { respond(false); });
+
+      document.addEventListener("keydown", function (ev) {
+        if (!activeId) return;
+        if (ev.key === "Escape" || ev.key === "n" || ev.key === "N") {
+          ev.preventDefault();
+          respond(false);
+        } else if (ev.key === "Enter" || ev.key === "y" || ev.key === "Y") {
+          ev.preventDefault();
+          respond(true);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

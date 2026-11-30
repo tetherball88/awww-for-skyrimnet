@@ -73,6 +73,12 @@ std::string PluralizeCount(int a_count, const char* a_singular, const char* a_pl
     return std::to_string(a_count) + " " + a_plural;
 }
 
+std::string FormatMoodLabel(std::string_view a_mood) {
+    std::string out(a_mood);
+    std::replace(out.begin(), out.end(), '_', ' ');
+    return out;
+}
+
 int TrackedCount(const std::optional<ActiveScene>& a_tracked, const char* a_key) {
     if (!a_tracked) return 0;
     auto it = a_tracked->touchCounts.find(a_key);
@@ -231,10 +237,13 @@ std::string BuildTouchDescription(const std::string& a_playerName,
     return a_playerName + " touched " + a_npcName + " affectionately (" + t + ")" + sitCtx + ".";
 }
 
-std::string BuildSceneEndSummary(const std::string& a_playerName,
-                                 const std::string& a_npcName,
-                                 const SceneEndedPayload& a_payload,
-                                 const std::optional<ActiveScene>& a_tracked) {
+std::string FormatDurationLabel(float a_seconds) {
+    return FormatDuration(a_seconds);
+}
+
+std::string BuildGesturesPhrase(const std::string& a_playerName,
+                                const SceneEndedPayload& a_payload,
+                                const std::optional<ActiveScene>& a_tracked) {
     const int pats    = std::max(a_payload.gentle, TrackedCount(a_tracked, "pat"));
     const int rough   = a_payload.rough;
     const int kisses  = std::max(a_payload.kisses, TrackedCount(a_tracked, "kiss"));
@@ -273,10 +282,52 @@ std::string BuildSceneEndSummary(const std::string& a_playerName,
     if (rough > 0 && gestures.empty()) {
         gestures.push_back("rough handling");
     }
+    return JoinNaturalList(gestures);
+}
+
+std::string BuildEndingPhrase(const std::string& a_playerName,
+                              const std::string& a_npcName,
+                              const SceneEndedPayload& a_payload) {
+    if (a_payload.end == "fight") {
+        return a_npcName + " had completely had enough and started a fistfight with " + a_playerName + ".";
+    }
+    if (a_payload.end == "enough") {
+        return a_npcName + " had enough and pushed " + a_playerName + " away to end it.";
+    }
+    if (a_payload.end == "cut") {
+        return "The moment was abruptly interrupted.";
+    }
+    if (a_payload.asleep) {
+        return a_npcName + " drifted off to sleep in the comfort of it.";
+    }
+    return a_playerName + " gently stepped back.";
+}
+
+std::string MapJevMoodToPhrase(std::string_view a_jevKey) {
+    if (a_jevKey == "warm")          return "warm and affectionate";
+    if (a_jevKey == "happy")         return "happy";
+    if (a_jevKey == "flustered")     return "flustered";
+    if (a_jevKey == "amused")        return "amused";
+    if (a_jevKey == "relaxed")       return "calm and relaxed";
+    if (a_jevKey == "content")       return "content";
+    if (a_jevKey == "puzzled")       return "puzzled";
+    if (a_jevKey == "wary")          return "wary";
+    if (a_jevKey == "uncomfortable") return "uncomfortable";
+    if (a_jevKey == "annoyed")       return "annoyed";
+    if (a_jevKey == "furious")       return "furious";
+    return FormatMoodLabel(a_jevKey);
+}
+
+std::string BuildSceneEndSummary(const std::string& a_playerName,
+                                 const std::string& a_npcName,
+                                 const SceneEndedPayload& a_payload,
+                                 const std::optional<ActiveScene>& a_tracked,
+                                 const std::string& a_moodOverride) {
+    const std::string gesturesPhrase = BuildGesturesPhrase(a_playerName, a_payload, a_tracked);
 
     std::ostringstream ss;
-    if (!gestures.empty()) {
-        ss << a_playerName << " shared a close moment with " << a_npcName << " (" << JoinNaturalList(gestures) << ")";
+    if (!gesturesPhrase.empty()) {
+        ss << a_playerName << " shared a close moment with " << a_npcName << " (" << gesturesPhrase << ")";
     } else {
         ss << a_playerName << " spent a brief close moment patting " << a_npcName;
     }
@@ -290,20 +341,20 @@ std::string BuildSceneEndSummary(const std::string& a_playerName,
         ss << " Some of the touching was rough.";
     }
 
-    if (a_payload.end == "fight") {
-        ss << " " << a_npcName << " had completely had enough and started a fistfight with " << a_playerName << ".";
-    } else if (a_payload.end == "enough") {
-        ss << " " << a_npcName << " had enough and pushed " << a_playerName << " away to end it.";
-    } else if (a_payload.end == "cut") {
-        ss << " The moment was abruptly interrupted.";
-    } else if (a_payload.asleep) {
-        ss << " " << a_npcName << " drifted off to sleep in the comfort of it.";
-    } else {
-        ss << " " << a_playerName << " gently stepped back.";
-    }
+    ss << " " << BuildEndingPhrase(a_playerName, a_npcName, a_payload);
 
-    if (!a_payload.mood.empty() && a_payload.end != "fight") {
-        ss << " By the end, " << a_npcName << " seemed " << a_payload.mood << ".";
+    const std::string effectiveMood = !a_moodOverride.empty()
+                                          ? MapJevMoodToPhrase(a_moodOverride)
+                                          : FormatMoodLabel(a_payload.mood);
+    const bool suppressRedundant =
+        a_payload.end == "fight" ||
+        a_payload.asleep ||
+        (a_moodOverride.empty() && a_payload.end == "enough") ||
+        effectiveMood == "had enough" ||
+        effectiveMood == "wants a fight";
+
+    if (!effectiveMood.empty() && !suppressRedundant) {
+        ss << " By the end, " << a_npcName << " seemed " << effectiveMood << ".";
     }
 
     return ss.str();
@@ -312,18 +363,23 @@ std::string BuildSceneEndSummary(const std::string& a_playerName,
 std::string BuildSceneEndCue(const std::string& a_playerName,
                              const std::string& a_npcName,
                              const SceneEndedPayload& a_payload,
-                             const std::optional<ActiveScene>& a_tracked) {
+                             const std::optional<ActiveScene>& a_tracked,
+                             const std::string& a_moodOverride) {
     if (a_payload.end == "fight") {
         return a_npcName + " completely lost patience with " + a_playerName +
                "'s unwanted touching and snapped into a fistfight!";
     }
     if (a_payload.end == "enough") {
+        const std::string moodLabel = !a_moodOverride.empty()
+                                          ? MapJevMoodToPhrase(a_moodOverride)
+                                          : FormatMoodLabel(a_payload.mood);
+        const bool        addMood   = !moodLabel.empty() && moodLabel != "had enough";
         return a_npcName + " had enough of " + a_playerName +
                "'s touching and pulled away, ending the interaction" +
-               (a_payload.mood.empty() ? "." : (" (feeling " + a_payload.mood + ")."));
+               (addMood ? (" (feeling " + moodLabel + ").") : ".");
     }
 
-    return BuildSceneEndSummary(a_playerName, a_npcName, a_payload, a_tracked);
+    return BuildSceneEndSummary(a_playerName, a_npcName, a_payload, a_tracked, a_moodOverride);
 }
 
 std::string FormatRefusalsSummary(const std::vector<ActiveRefusalSnapshot>& a_refusals) {

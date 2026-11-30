@@ -1,0 +1,40 @@
+{# Decision template: determines how the NPC genuinely felt at the end of an Awww! physical affection
+   interaction, combining the physical gestures performed with the character's personality and recent dialogue. #}
+{% set _npc = decnpc(npcUUID) %}
+[ state character ]
+{{ _npc.name }}, {{ _npc.gender }} {{ _npc.race }}. Current SkyrimNet mood: {{ get_actor_mood(npcUUID) }}.
+{{ render_character_profile("short_inline", npcUUID) }}
+[ end state ]
+
+[ state interaction ]
+{{ playerName }} just finished a close physical interaction with {{ _npc.name }}.
+Gestures shared: {{ gesturesSummary }}
+Duration: {{ durationSummary }}
+How it ended: {{ endSummary }}
+[ end state ]
+
+[ state recent_dialogue ]
+{% if recentDialogue != "" %}
+{{ recentDialogue }}
+{% else %}
+No recent spoken dialogue between {{ playerName }} and {{ _npc.name }}.
+{% endif %}
+[ end state ]
+
+[ question mood choice ]
+Decide how {{ _npc.name }} genuinely felt by the end of this physical interaction with {{ playerName }}.
+Weight `recent_dialogue` and `character` heavily alongside `interaction` — if {{ _npc.name }} was warm, teasing, flustered, or affectionate in recent dialogue, choose a mood that reflects their real emotional reaction rather than assuming annoyance. Conversely, if their words or the interaction show discomfort, irritation, or anger, pick the matching negative mood.
+[ criteria ]
+warm: warm, affectionate, and comforted by the closeness
+happy: happy, smiling, and genuinely pleased
+flustered: shy, blushing, or pleasantly flustered
+amused: playfully amused, teasing, or lighthearted
+relaxed: calm, cozy, and deeply relaxed
+content: quietly content and at ease
+puzzled: surprised, caught off guard, or unsure how to feel
+wary: cautious, guarded, or hesitant
+uncomfortable: awkward, tense, or uneasy with the closeness
+annoyed: irritated, annoyed, or wishing the player would stop
+furious: deeply angered, outraged, or ready to fight
+[ end criteria ]
+[ end question ]

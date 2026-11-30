@@ -163,11 +163,27 @@ void SceneTracker::ClearTransientCue(RE::FormID a_actorId) {
     m_transientCues.erase(a_actorId);
 }
 
+bool SceneTracker::IsBeginOnCooldown(RE::FormID a_actorId) const {
+    if (a_actorId == 0) return false;
+    std::shared_lock lock(m_mutex);
+    auto             it = m_beginCooldownUntil.find(a_actorId);
+    if (it == m_beginCooldownUntil.end()) return false;
+    return std::chrono::steady_clock::now() < it->second;
+}
+
+void SceneTracker::StartBeginCooldown(RE::FormID a_actorId, int a_cooldownSeconds) {
+    if (a_actorId == 0 || a_cooldownSeconds <= 0) return;
+    std::unique_lock lock(m_mutex);
+    m_beginCooldownUntil[a_actorId] =
+        std::chrono::steady_clock::now() + std::chrono::seconds(a_cooldownSeconds);
+}
+
 void SceneTracker::ClearAll() {
     std::unique_lock lock(m_mutex);
     m_activeScenes.clear();
     m_pacing.clear();
     m_transientCues.clear();
+    m_beginCooldownUntil.clear();
 }
 
 }  // namespace AwwwNet

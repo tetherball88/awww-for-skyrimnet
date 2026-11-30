@@ -5,6 +5,7 @@
 - **C++ Build Without Path-Hunting:** Never search the filesystem for `cmake.exe`, Visual Studio, `vcpkg`, or `CommonLibSSE`. Activate [.agents/skills/awwwnet-build](.agents/skills/awwwnet-build/SKILL.md) and run:
   `powershell -NoProfile -ExecutionPolicy Bypass -File ".agents/skills/awwwnet-build/scripts/build.ps1"` (add `-Reconfigure` when changing CMake files, or `-Preset debug` for Debug builds).
 - **Locked Target DLL (`SkyrimSE.exe` Open):** If Skyrim is running, `SKSE/Plugins/AwwwNet.dll` is locked by Windows, causing CMake's `POST_BUILD` copy (`MSB3073`) to fail *after* `SKSE_Source/build/release/Release/AwwwNet.dll` compiles and links cleanly. `build.ps1` detects this automatically — treat compilation as **succeeded**, never retry in a loop, and never kill `SkyrimSE.exe`; simply note that copying the new DLL awaits closing Skyrim.
+- **Version Release Preparation:** When preparing a new `vX.Y.Z` release, bumping versions, or auditing release readiness, activate [.agents/skills/awwwnet-release](.agents/skills/awwwnet-release/SKILL.md) and run `prepare_release.ps1`.
 
 ## Coding Guidelines & Conventions
 

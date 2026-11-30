@@ -116,6 +116,12 @@ schema:
       defaultValue: false
       description: "In addition to the persistent event summary, store a first-class vector memory for the NPC after conflict endings or notable affectionate sessions."
       category: "Scene Start & End"
+    - name: "Evaluate ending mood with SkyrimNet Jev"
+      path: "awww.narration.useJevMood"
+      type: "bool"
+      defaultValue: true
+      description: "Use SkyrimNet's fast Jev decision model to judge how the NPC genuinely felt at the end of a scene based on the gestures shared and recent dialogue, instead of relying only on Awww!'s built-in mood (helpful for custom followers whose vanilla relationship rank is 0). Falls back to Awww!'s mood automatically if no Decisions provider is configured."
+      category: "Scene Start & End"
 
     # Touch Categories (Mid-Scene Spoken Reactions)
     - name: "React to first head pat"
@@ -155,7 +161,49 @@ schema:
       description: "Trigger spoken reactions for hugs, lying in lap, sitting together, putting feet up, and thigh touches."
       category: "Touch Categories"
 
-    # NPC Agency (Refusals & Interruptions)
+    # NPC Agency (Begin / End / Interrupt / Refusals)
+    - name: "Allow NPCs to invite affection scenes (Awww_BeginAffection)"
+      path: "awww.actions.allowBegin"
+      type: "bool"
+      defaultValue: true
+      description: "Expose Awww_BeginAffection so nearby NPCs can invite the player into an Awww! head-patting / physical affection scene."
+      category: "NPC Agency"
+    - name: "Confirm before NPC starts Awww! scene"
+      path: "awww.actions.confirmBegin"
+      type: "bool"
+      defaultValue: true
+      description: "Show a Magelight confirmation modal (Accept / Decline) before an NPC's Awww_BeginAffection action takes control of your camera. Disable to start immediately."
+      category: "NPC Agency"
+    - name: "Maximum distance to start affection scene"
+      path: "awww.actions.beginMaxDistance"
+      type: "int"
+      min: 100
+      max: 250
+      defaultValue: 250
+      description: "Maximum distance (in game units) from the player at which an NPC can call Awww_BeginAffection (capped at Awww!'s 250-unit MaxStartDist)."
+      category: "NPC Agency"
+    - name: "NPC begin cooldown (seconds)"
+      path: "awww.actions.beginCooldownSeconds"
+      type: "int"
+      min: 0
+      max: 600
+      defaultValue: 30
+      description: "Cooldown in seconds per NPC after initiating an Awww! scene before they can invite again."
+      category: "NPC Agency"
+    - name: "NPC begin decline cooldown (seconds)"
+      path: "awww.actions.beginDeclineCooldownSeconds"
+      type: "int"
+      min: 0
+      max: 1200
+      defaultValue: 90
+      description: "Cooldown in seconds per NPC after you decline their Awww_BeginAffection confirmation modal."
+      category: "NPC Agency"
+    - name: "Allow NPCs to end active scenes (Awww_EndAffection)"
+      path: "awww.actions.allowEnd"
+      type: "bool"
+      defaultValue: true
+      description: "Expose Awww_EndAffection so NPCs can step apart and end an ongoing Awww! scene politely or firmly."
+      category: "NPC Agency"
     - name: "Allow NPCs to interrupt ongoing touches"
       path: "awww.actions.allowInterrupt"
       type: "bool"

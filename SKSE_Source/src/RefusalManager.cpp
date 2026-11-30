@@ -161,6 +161,19 @@ bool RefusalManager::HasActiveRefusals(RE::FormID a_actorId) const {
     return false;
 }
 
+bool RefusalManager::IsKeyRefused(RE::FormID a_actorId, std::string_view a_key) const {
+    if (a_actorId == 0 || a_key.empty()) return false;
+
+    std::shared_lock lock(m_mutex);
+    auto             actorIt = m_refusals.find(a_actorId);
+    if (actorIt == m_refusals.end()) return false;
+
+    auto keyIt = actorIt->second.find(std::string(a_key));
+    if (keyIt == actorIt->second.end()) return false;
+
+    return keyIt->second.indefinite || std::chrono::steady_clock::now() < keyIt->second.expiresAt;
+}
+
 std::vector<ActiveRefusalSnapshot> RefusalManager::GetActiveRefusals(RE::FormID a_actorId) const {
     std::vector<ActiveRefusalSnapshot> out;
     if (a_actorId == 0) return out;

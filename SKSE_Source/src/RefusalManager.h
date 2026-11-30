@@ -52,6 +52,9 @@ public:
     /// True if this actor currently has at least one non-expired refusal.
     bool HasActiveRefusals(RE::FormID a_actorId) const;
 
+    /// True if the specific canonical key (e.g. "scene") is currently refused for this actor.
+    bool IsKeyRefused(RE::FormID a_actorId, std::string_view a_key) const;
+
     /// Returns a snapshot of all non-expired refusals for this actor.
     std::vector<ActiveRefusalSnapshot> GetActiveRefusals(RE::FormID a_actorId) const;
 

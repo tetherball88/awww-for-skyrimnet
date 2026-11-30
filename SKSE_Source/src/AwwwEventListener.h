@@ -1,10 +1,19 @@
 #pragma once
 
+#include "SummaryBuilder.h"
+
+#include <atomic>
+#include <cstdint>
+#include <optional>
+#include <string>
+
 namespace AwwwNet {
 
 class AwwwEventListener : public RE::BSTEventSink<SKSE::ModCallbackEvent> {
 public:
-    static void Register();
+    static AwwwEventListener& GetSingleton();
+    static void               Register();
+    static void               Reset();
 
 protected:
     RE::BSEventNotifyControl ProcessEvent(const SKSE::ModCallbackEvent* a_event,
@@ -17,7 +26,17 @@ private:
     void HandleTouchStarted(RE::FormID a_actorId, const std::string& a_strArg, float a_numArg);
     void HandleSceneEnded(RE::FormID a_actorId, const std::string& a_strArg, float a_numArg);
 
+    void FinalizeSceneEnded(std::uint64_t a_epoch,
+                            RE::FormID a_actorId,
+                            const std::string& a_playerName,
+                            const std::string& a_npcName,
+                            const SceneEndedPayload& a_payload,
+                            const std::optional<ActiveScene>& a_tracked,
+                            const std::string& a_moodOverride);
+
     static bool IsTouchEligibleForSpokenReaction(const std::string& a_touchKey, int a_count);
+
+    std::atomic<std::uint64_t> m_sessionEpoch{1};
 };
 
 }  // namespace AwwwNet

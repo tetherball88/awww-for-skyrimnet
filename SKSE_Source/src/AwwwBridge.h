@@ -27,6 +27,10 @@ bool Refuse(RE::FormID a_actorFormId, const std::string& a_what, const std::stri
 bool Allow(RE::FormID a_actorFormId, const std::string& a_what);
 bool Interrupt(RE::FormID a_actorFormId, const std::string& a_reason, bool a_endScene);
 
+/// Starts an Awww! scene targeting a_actorFormId by calling Awww.Begin(ObjectReference) via Papyrus VM.
+/// Must be called on the Skyrim game thread.
+bool Begin(RE::FormID a_actorFormId);
+
 /// Expands a comma/space-separated `what` string (including group aliases:
 /// `all` / `""`, `touches`, `kisses`, `face`, `actions`) into deduplicated
 /// canonical keys in deterministic order. Unknown tokens are ignored.

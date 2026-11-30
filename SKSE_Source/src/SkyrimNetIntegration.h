@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace AwwwNet::SkyrimNetIntegration {
@@ -50,5 +51,21 @@ void AddNotableMemory(RE::Actor* a_npc,
                       float a_importance,
                       const std::string& a_memoryType,
                       const std::string& a_emotion);
+
+/// True if SkyrimNet exposes Jev Decisions (PublicAPI v12+) and Jev mood evaluation is enabled in settings.
+bool IsJevAvailable();
+
+/// Asynchronously evaluates the NPC's ending mood using SkyrimNet's Jev decision template (`awwwnet_scene_mood`)
+/// combining the shared gestures, duration, ending cause, character profile, and recent player-NPC dialogue.
+/// `a_onResolved` is called on a SkyrimNet worker thread with the chosen mood key (e.g. "warm", "flustered")
+/// or "" if Jev failed / no decisions route is configured. Do NOT call RE:: functions directly in `a_onResolved`.
+/// Returns false immediately (callback NOT invoked) if the decision task could not be queued.
+bool EvaluateSceneEndMood(RE::FormID a_actorId,
+                          const std::string& a_playerName,
+                          const std::string& a_npcName,
+                          const std::string& a_gesturesSummary,
+                          const std::string& a_durationSummary,
+                          const std::string& a_endSummary,
+                          std::function<void(std::string moodKey)> a_onResolved);
 
 }  // namespace AwwwNet::SkyrimNetIntegration

@@ -5,20 +5,20 @@
         {% set playerName = decnpc(player.UUID).name %}
         {% if cueData.type == "scene_started" %}
 **Immediate Moment (Physical Affection Starting):** {{ cueData.cue }}
-React naturally and briefly in character to {{ playerName }} stepping close and initiating physical affection. If unwelcome, {{ npcData.name }} can object and pull away with `Awww_InterruptTouch` or set a boundary with `Awww_RefuseTouch`.
+React naturally and briefly in character to {{ playerName }} stepping close and initiating physical affection. If unwelcome, {{ npcData.name }} can end the scene with `Awww_EndAffection` or set a boundary with `Awww_RefuseTouch`.
         {% elif cueData.type == "touch" %}
             {% if cueData.touchKey == "kiss" or cueData.touchKey == "french" or cueData.touchKey == "peck" %}
 **Immediate Physical Contact (Kiss):** {{ cueData.cue }}
-React immediately and honestly in character to the kiss — tenderness, warmth, flustered surprise, or firm objection depending on {{ npcData.name }}'s feelings toward {{ playerName }}. If unwanted, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+React immediately and honestly in character to the kiss — tenderness, warmth, flustered surprise, or firm objection depending on {{ npcData.name }}'s feelings toward {{ playerName }}. If unwanted, use `Awww_InterruptTouch`, `Awww_EndAffection`, or `Awww_RefuseTouch`.
             {% elif cueData.touchKey == "hug" or cueData.touchKey == "lap" or cueData.touchKey == "sit" or cueData.touchKey == "feetup" or cueData.touchKey == "thigh" %}
 **Immediate Physical Closeness:** {{ cueData.cue }}
-React naturally in character to settling into this close physical gesture with {{ playerName }}. If uncomfortable or unwelcome, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+React naturally in character to settling into this close physical gesture with {{ playerName }}. If uncomfortable or ready to wrap up, use `Awww_InterruptTouch`, `Awww_EndAffection`, or `Awww_RefuseTouch`.
             {% elif cueData.touchKey == "boop" or cueData.touchKey == "flick" or cueData.touchKey == "pinch" or cueData.touchKey == "poke" %}
 **Immediate Playful Touch:** {{ cueData.cue }}
-Give a quick, natural in-character reaction to this playful or cheeky gesture — amused, flustered, indignant, or annoyed depending on {{ npcData.name }}'s temperament. If it crosses the line, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+Give a quick, natural in-character reaction to this playful or cheeky gesture — amused, flustered, indignant, or annoyed depending on {{ npcData.name }}'s temperament. If it crosses the line, use `Awww_InterruptTouch`, `Awww_EndAffection`, or `Awww_RefuseTouch`.
             {% else %}
 **Immediate Physical Touch:** {{ cueData.cue }}
-React briefly and naturally in character to this physical touch from {{ playerName }}. If unwelcome, use `Awww_InterruptTouch` or `Awww_RefuseTouch`.
+React briefly and naturally in character to this physical touch from {{ playerName }}. If unwelcome or ready to stop, use `Awww_InterruptTouch`, `Awww_EndAffection`, or `Awww_RefuseTouch`.
             {% endif %}
         {% elif cueData.type == "scene_ended" %}
             {% if cueData.touchKey == "fight" %}

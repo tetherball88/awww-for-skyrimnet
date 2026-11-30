@@ -3,6 +3,7 @@
 #include "src/AwwwBridge.h"
 #include "src/AwwwEventListener.h"
 #include "src/Config.h"
+#include "src/ConfirmationUI.h"
 #include "src/RefusalManager.h"
 #include "src/SceneTracker.h"
 #include "src/SkyrimNetIntegration.h"
@@ -64,6 +65,7 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* a_message) {
             }
 
             AwwwNet::Config::GetSingleton().InitFromConfig();
+            AwwwNet::ConfirmationUI::GetSingleton().Initialize();
             AwwwNet::SkyrimNetIntegration::Register();
             AwwwNet::AwwwEventListener::Register();
             break;
@@ -71,11 +73,15 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* a_message) {
 
         case SKSE::MessagingInterface::kPreLoadGame:
             SKSE::log::debug("AwwwNet: kPreLoadGame — clearing active scene state.");
+            AwwwNet::AwwwEventListener::Reset();
+            AwwwNet::ConfirmationUI::GetSingleton().Revert();
             AwwwNet::SceneTracker::GetSingleton().ClearAll();
             break;
 
         case SKSE::MessagingInterface::kNewGame:
             SKSE::log::info("AwwwNet: kNewGame — resetting state and reloading config.");
+            AwwwNet::AwwwEventListener::Reset();
+            AwwwNet::ConfirmationUI::GetSingleton().Revert();
             AwwwNet::SceneTracker::GetSingleton().ClearAll();
             AwwwNet::RefusalManager::GetSingleton().ClearAll();
             AwwwNet::Config::GetSingleton().InitFromConfig();

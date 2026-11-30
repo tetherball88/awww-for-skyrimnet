@@ -1,35 +1,50 @@
-# Awww for SkyrimNet (`AwwwNet`)
+# 💛 Awww for SkyrimNet
 
-SKSE plugin + SkyrimNet external prompt & settings bundle integrating **Awww! (v2.2.1+)** with **SkyrimNet** — zero `.esp` and zero Papyrus scripts required.
+Bring your head pats, hugs, kisses, nose boops, and quiet moments together to life!
 
-## Features
+**Awww for SkyrimNet** connects [Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040) with [SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin) so NPCs actually react out loud to your physical affection, remember those moments later, and decide for themselves when they want to get close — or when they'd rather you back off.
 
-- **Live Mid-Scene Reactions (`Awww_TouchStarted`)**
-  - Notable touches (`kiss`, `french`, `peck`, `hug`, `lap`, `sit`, `feetup`, `thigh`, `boop`, `flick`, `pinch`, `chin`, `caress`, `ears`, and first `pat` of a scene) trigger ephemeral `DirectNarration("", npc, player)` paired with a one-shot `awww_transient_cue` decorator and keyed `RegisterShortLivedEvent` context.
-  - Smart throttling respects per-actor cooldowns, in-flight LLM/TTS guards, active speech checks (`QSpeakingDone()` / `PublicIsActorBusy`), and sleeping state.
-  - Routine repeated touches (subsequent `pat`s, `poke`, or touches arriving during cooldown/speech) log silently via keyed `RegisterShortLivedEvent` so the NPC stays aware without spamming TTS or event history.
-- **Scene Start & End Summaries (`Awww_SceneStarted` / `Awww_SceneEnded`)**
-  - Tracks active scene state and per-touch counts across all 17 touch keys, merging them with `Awww_SceneEnded`'s payload (`end`, `mood`, `rel`, duration, `asleep`, counts) to write one rich persistent summary via SkyrimNet's `persistent_generic` event API (plus optional first-class memory creation on notable endings).
-  - Optional closing `DirectNarration` reaction for notable endings (`enough`, `fight`, or intimate/affectionate sessions; never wakes sleeping NPCs).
-- **NPC Boundary & Interruption Agency (`AwwwApi::InterfaceV1`)**
-  - Registers 3 native C++ SkyrimNet actions (`PublicRegisterCPPAction`):
-    - `Awww_InterruptTouch` — stop the current touch/hug/lap/sit or end the whole scene immediately.
-    - `Awww_RefuseTouch` — refuse specific touches or groups (`all`, `touches`, `kisses`, `face`, `actions`, or individual keys) with an in-character note and optional duration.
-    - `Awww_AllowTouch` — lift active refusals when the NPC warms up or forgives the player.
-  - **SKSE Co-Save Persistence (`AWWN` / `RFSL`):** Saves active indefinite and timed refusals (with remaining duration and `ResolveFormID` safety) in the SKSE co-save and re-applies them automatically to Awww! on `kPostLoadGame`.
-- **Live In-Game Configuration**
-  - Configured live in SkyrimNet's **Settings -> Plugins -> AwwwNet** via `SKSE/Plugins/SkyrimNet/config/plugins/AwwwNet/manifest.yaml`.
+- **No ESP slot used** — drop-in mod with zero load-order clutter.
+- **No spam** — smart pacing keeps conversations natural instead of talking over every single stroke.
+- **Personality first** — NPCs respond according to who they are and how they truly feel about you.
 
-## Requirements
+---
 
-- Skyrim SE / AE + SKSE64 + Address Library for SKSE Plugins
-- [Awww!](https://www.nexusmods.com/skyrimspecialedition) **v2.2.1+** (for `AwwwApi::InterfaceV1` refusals/interrupts and full event payloads)
-- **SkyrimNet** Beta 25+ (PublicAPI v5+; v11+ recommended for native C++ `PublicRegisterEvent`)
+## ✨ What It Does
 
-## Building
+- **Natural Mid-Scene Reactions**
+  Pat someone's head, steal a quick peck, boop their nose, pull them into a hug, sit close together, or let them rest in your lap — they react in character right in the moment. Repeated gentle strokes stay quietly in their awareness without interrupting their voice lines or flooding dialogue.
+- **Lasting Memories of Your Moments Together**
+  When a moment wraps up, SkyrimNet receives a clear summary of what happened — how long you lingered, what gestures you shared, how they felt by the end, and whether they drifted off to sleep or lost patience — so they can naturally bring it up in future conversations.
+- **True NPC Agency & Boundaries**
+  NPCs aren't just passive dolls:
+  - **Invite you closer:** Companions or lovers who are feeling affectionate can invite you into an Awww! moment on their own (with an optional Accept / Decline popup so your camera is never taken by surprise).
+  - **Pull back or wrap up:** An NPC can stop a touch they don't like, or gently (or firmly!) step away when they're ready to move on.
+  - **Set & lift boundaries:** If you push a stranger too far or annoy a partner, they can refuse specific touches (like kisses, hugs, face touches, or all affection) with an in-character reason — and those boundaries stay remembered even after you save and reload. When you make up later, they can choose to lift them again!
+- **Live In-Game Customization**
+  Open **SkyrimNet Settings → Plugins → AwwwNet** anytime to tune reaction pacing, turn individual touch categories on or off (first head pat, kisses, gentle face touches, playful boops/flicks/pinches, pokes, hugs/lap/sit), toggle end-of-scene reactions, or configure NPC initiation and boundary options — no restart needed.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ".agents/skills/awwwnet-build/scripts/build.ps1"
-```
+---
 
-Compiled output is copied automatically to `SKSE/Plugins/AwwwNet.dll`.
+## 📋 Requirements
+
+- **[SkyrimNet](https://github.com/MinLL/SkyrimNet-GamePlugin)** (Beta 25 or newer)
+- **[Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040)** (v2.2.1 or newer)
+- **SKSE64** & **Address Library for SKSE Plugins**
+- **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/177790)** *(optional — recommended)* — displays the Accept / Decline popup when an NPC invites you into an affection scene. Without it, NPC invitations start right away (or you can disable NPC invitations in settings).
+
+---
+
+## 🚀 Installation
+
+1. Download the latest release zip from the [GitHub Releases](https://github.com/tetherball88/awww-for-skyrimnet/releases) page (or Nexus Mods).
+2. Install with your mod manager (MO2 / Vortex) and enable it after **Awww!** and **SkyrimNet**.
+3. Launch the game and enjoy! You can adjust everything live under **SkyrimNet Settings → Plugins → AwwwNet**.
+
+> **Tip for custom followers (like Serana):** Awww! reads Skyrim's built-in relationship rank to decide whether someone is a stranger, friend, or lover. If a companion treats your head pats like a stranger's and gets annoyed, raising their relationship rank with you lets them warm up and unlock hugs, kisses, and sitting together!
+
+---
+
+## 📜 License
+
+Source-available under the terms in [LICENSE](LICENSE). Copyright © 2026 tetherball88. All Rights Reserved.

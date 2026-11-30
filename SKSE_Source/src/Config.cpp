@@ -110,6 +110,7 @@ bool Config::EndReactOnFight() const { return GetBool("awww.narration.endReactOn
 bool Config::EndReactOnIntimate() const { return GetBool("awww.narration.endReactOnIntimate", true); }
 int  Config::EndIntimateMinSeconds() const { return GetInt("awww.narration.endIntimateMinSeconds", 10, 3, 180); }
 bool Config::AddMemoryOnNotableEnd() const { return GetBool("awww.narration.addMemoryOnNotableEnd", false); }
+bool Config::UseJevMood() const { return GetBool("awww.narration.useJevMood", true); }
 
 // Mid-Scene Touch Categories
 bool Config::TouchReactFirstPat() const { return GetBool("awww.touches.firstPat", true); }
@@ -120,6 +121,14 @@ bool Config::TouchReactPoke() const { return GetBool("awww.touches.poke", false)
 bool Config::TouchReactCloseActions() const { return GetBool("awww.touches.closeActions", true); }
 
 // NPC Agency Actions
+bool  Config::AllowBeginAction() const { return GetBool("awww.actions.allowBegin", true); }
+bool  Config::ConfirmBeginAction() const { return GetBool("awww.actions.confirmBegin", true); }
+float Config::BeginMaxDistance() const {
+    return static_cast<float>(GetInt("awww.actions.beginMaxDistance", 250, 100, 250));
+}
+int   Config::BeginCooldownSeconds() const { return GetInt("awww.actions.beginCooldownSeconds", 30, 0, 600); }
+int   Config::BeginDeclineCooldownSeconds() const { return GetInt("awww.actions.beginDeclineCooldownSeconds", 90, 0, 1200); }
+bool  Config::AllowEndAction() const { return GetBool("awww.actions.allowEnd", true); }
 bool  Config::AllowInterruptAction() const { return GetBool("awww.actions.allowInterrupt", true); }
 bool  Config::AllowRefuseAction() const { return GetBool("awww.actions.allowRefuse", true); }
 bool  Config::AllowLiftRefusalAction() const { return GetBool("awww.actions.allowLiftRefusal", true); }

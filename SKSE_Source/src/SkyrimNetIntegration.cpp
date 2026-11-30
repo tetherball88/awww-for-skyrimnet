@@ -3,6 +3,7 @@
 #include "SkyrimNetIntegration.h"
 #include "AwwwBridge.h"
 #include "Config.h"
+#include "ConfirmationUI.h"
 #include "RefusalManager.h"
 #include "SceneTracker.h"
 #include "SummaryBuilder.h"
@@ -11,6 +12,7 @@
 #include "api/SkyrimNet_PublicAPI.h"
 #pragma warning(pop)
 
+#include <cctype>
 #include <cmath>
 #include <format>
 
@@ -55,6 +57,24 @@ bool IsNearPlayer(RE::Actor* a_actor, float a_maxDistance) {
     return distSq <= (a_maxDistance * a_maxDistance);
 }
 
+bool IsInOStimScene(RE::Actor* a_actor) {
+    if (!a_actor) return false;
+    static RE::TESFaction* s_ostimFaction = RE::TESForm::LookupByEditorID<RE::TESFaction>("OStimActorCountFaction");
+    return s_ostimFaction && a_actor->IsInFaction(s_ostimFaction);
+}
+
+bool CanPlayerStartAwwwScene() {
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!player) return false;
+    if (player->IsDead() || player->IsInCombat() || player->IsOnMount()) return false;
+    auto* state = player->AsActorState();
+    if (!state || state->IsSwimming() || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
+        return false;
+    }
+    if (IsInOStimScene(player)) return false;
+    return true;
+}
+
 void RegisterDecoratorSafe(const char* a_name,
                            const char* a_description,
                            std::function<std::string(RE::Actor*)> a_callback) {
@@ -97,6 +117,92 @@ void DispatchPapyrusShortLived(RE::FormID a_npcId,
 // =============================================================================
 // SkyrimNet Custom C++ Actions
 // =============================================================================
+
+bool ExecuteBeginAffection(RE::Actor* a_actor, std::string a_jsonParams) {
+    if (!a_actor || !CanPlayerStartAwwwScene()) return false;
+    if (SceneTracker::GetSingleton().HasAnyActiveScene()) return false;
+
+    const auto  j = nlohmann::json::parse(a_jsonParams, nullptr, false);
+    std::string reason;
+    if (j.is_object() && j.contains("reason") && j["reason"].is_string()) {
+        reason = j["reason"].get<std::string>();
+    }
+
+    const RE::FormID  actorId    = a_actor->GetFormID();
+    const std::string npcName    = GetSafeActorName(a_actor);
+    const auto&       cfg        = Config::GetSingleton();
+    const int         cooldown   = cfg.BeginCooldownSeconds();
+    const int         declineCd  = cfg.BeginDeclineCooldownSeconds();
+
+    if (cfg.ConfirmBeginAction() && ConfirmationUI::GetSingleton().IsAvailable()) {
+        auto onAccept = [actorId, npcName, cooldown]() {
+            SceneTracker::GetSingleton().StartBeginCooldown(actorId, cooldown);
+            if (!CanPlayerStartAwwwScene() || SceneTracker::GetSingleton().HasAnyActiveScene()) {
+                SKSE::log::info("Action Awww_BeginAffection: accepted for '{}' but scene state changed, aborting.", npcName);
+                return;
+            }
+            AwwwBridge::Begin(actorId);
+        };
+
+        auto onDecline = [actorId, npcName, declineCd]() {
+            SceneTracker::GetSingleton().StartBeginCooldown(actorId, declineCd);
+            auto* npc    = RE::TESForm::LookupByID<RE::Actor>(actorId);
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (npc) {
+                const std::string playerName = GetSafeActorName(player, "the player");
+                RegisterSilentContext(
+                    npc,
+                    player,
+                    playerName + " gently declined " + npcName + "'s invitation to get close right now.",
+                    "action");
+            }
+            SKSE::log::info("Action Awww_BeginAffection: player declined modal for '{}' (cooldown={}s).",
+                            npcName, declineCd);
+        };
+
+        const bool shown = ConfirmationUI::GetSingleton().ShowBeginConfirmation(
+            npcName, reason, std::move(onAccept), std::move(onDecline));
+        if (shown) {
+            return true;
+        }
+        // If another modal was already active, don't bypass confirmation
+        if (ConfirmationUI::GetSingleton().HasPendingModal()) {
+            return false;
+        }
+    }
+
+    SceneTracker::GetSingleton().StartBeginCooldown(actorId, cooldown);
+    return AwwwBridge::Begin(actorId);
+}
+
+bool ExecuteEndAffection(RE::Actor* a_actor, std::string a_jsonParams) {
+    if (!a_actor || !AwwwBridge::IsConnected()) return false;
+
+    const auto  j = nlohmann::json::parse(a_jsonParams, nullptr, false);
+    std::string reason;
+    if (j.is_object() && j.contains("reason") && j["reason"].is_string()) {
+        reason = j["reason"].get<std::string>();
+    }
+
+    const RE::FormID actorId = a_actor->GetFormID();
+    const bool       ok      = AwwwBridge::Interrupt(actorId, reason, /*a_endScene=*/true);
+    SKSE::log::info("Action Awww_EndAffection: actor='{}' (0x{:08X}) reason='{}' -> ok={}",
+                    GetSafeActorName(a_actor), actorId, reason, ok);
+
+    if (ok) {
+        auto*             player     = RE::PlayerCharacter::GetSingleton();
+        const std::string npcName    = GetSafeActorName(a_actor);
+        const std::string playerName = GetSafeActorName(player, "the player");
+        std::string       note       = npcName + " stepped back and ended the close moment with " + playerName;
+        if (!reason.empty()) {
+            note += " (" + reason + ")";
+        }
+        note += ".";
+        RegisterSilentContext(a_actor, player, note, "action");
+    }
+
+    return ok;
+}
 
 bool ExecuteInterruptTouch(RE::Actor* a_actor, std::string a_jsonParams) {
     if (!a_actor || !AwwwBridge::IsConnected()) return false;
@@ -333,6 +439,73 @@ void Register() {
     // 2. Native C++ Actions (v2+)
     // -------------------------------------------------------------------------
     if (PublicRegisterCPPAction) {
+        const std::string beginSchema = R"({
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "Short in-character description of what you are inviting (e.g. 'wants a warm hug', 'leans in for a head pat', 'wants to sit close together')."
+                }
+            },
+            "required": ["reason"]
+        })";
+
+        const bool regBegin = PublicRegisterCPPAction(
+            "Awww_BeginAffection",
+            "Invite the player into a close physical affection / head-patting interaction (so they can pat your head, "
+            "hug you, kiss you, sit closely together, or let you rest in their lap). Use ONLY when you genuinely want "
+            "physical closeness with the player right now and are standing close to them.",
+            [](RE::Actor* a_actor) -> bool {
+                const auto& cfg = Config::GetSingleton();
+                if (!cfg.Enabled() || !cfg.AllowBeginAction()) return false;
+                if (SceneTracker::GetSingleton().HasAnyActiveScene()) return false;
+                if (ConfirmationUI::GetSingleton().HasPendingModal()) return false;
+                if (!IsHumanoidAdultNpc(a_actor) || IsActorSleeping(a_actor) || a_actor->IsOnMount()) return false;
+                if (IsInOStimScene(a_actor) || !CanPlayerStartAwwwScene()) return false;
+                const RE::FormID actorId = a_actor->GetFormID();
+                if (RefusalManager::GetSingleton().IsKeyRefused(actorId, "scene")) return false;
+                if (SceneTracker::GetSingleton().IsBeginOnCooldown(actorId)) return false;
+                return IsNearPlayer(a_actor, cfg.BeginMaxDistance());
+            },
+            ExecuteBeginAffection,
+            "",
+            "CPP",
+            45,
+            beginSchema,
+            "",
+            "",
+            "awww,affection");
+
+        const std::string endSchema = R"({
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "Short in-character note shown as you step apart (e.g. 'She smiles and steps back.' or 'That is enough for now.')."
+                }
+            },
+            "required": ["reason"]
+        })";
+
+        const bool regEnd = PublicRegisterCPPAction(
+            "Awww_EndAffection",
+            "End the current physical affection / head-patting scene with the player and step apart right now. "
+            "Use when you want to wrap up the moment — whether warmly because it's time to move on, or firmly "
+            "because you've had enough.",
+            [](RE::Actor* a_actor) -> bool {
+                if (!Config::GetSingleton().Enabled() || !Config::GetSingleton().AllowEndAction()) return false;
+                if (!AwwwBridge::IsConnected() || !IsHumanoidAdultNpc(a_actor)) return false;
+                return SceneTracker::GetSingleton().IsActorInActiveScene(a_actor->GetFormID());
+            },
+            ExecuteEndAffection,
+            "",
+            "CPP",
+            60,
+            endSchema,
+            "",
+            "",
+            "awww,affection,boundary");
+
         const std::string interruptSchema = R"({
             "type": "object",
             "properties": {
@@ -342,7 +515,7 @@ void Register() {
                 },
                 "end_scene": {
                     "type": "boolean",
-                    "description": "Set true to end the entire patting/affection scene immediately; false to only stop the current touch, hug, lap, or sit."
+                    "description": "False (default) to stop only the current touch, hug, lap, or sit while staying in the scene; true to also end the whole scene."
                 }
             },
             "required": ["reason"]
@@ -350,9 +523,9 @@ void Register() {
 
         const bool regInterrupt = PublicRegisterCPPAction(
             "Awww_InterruptTouch",
-            "Immediately stop or pull away from the player's current physical touch, head pat, kiss, hug, lap rest, "
-            "or sitting-together moment, or end the entire affection scene right now. Use ONLY when you want the "
-            "player to stop touching you right this moment.",
+            "Immediately pull back from the player's current physical touch, kiss, hug, lap rest, or sitting-together "
+            "action without necessarily leaving the scene (use Awww_EndAffection to end the entire scene). Use ONLY "
+            "when you want the current touch to stop right this moment.",
             [](RE::Actor* a_actor) -> bool {
                 if (!Config::GetSingleton().Enabled() || !Config::GetSingleton().AllowInterruptAction()) return false;
                 if (!AwwwBridge::IsConnected() || !IsHumanoidAdultNpc(a_actor)) return false;
@@ -361,7 +534,7 @@ void Register() {
             ExecuteInterruptTouch,
             "",
             "CPP",
-            60,
+            58,
             interruptSchema,
             "",
             "",
@@ -437,8 +610,8 @@ void Register() {
             "",
             "awww,affection,boundary");
 
-        SKSE::log::info("SkyrimNetIntegration: registered C++ actions (Interrupt={}, Refuse={}, Allow={})",
-                        regInterrupt, regRefuse, regAllow);
+        SKSE::log::info("SkyrimNetIntegration: registered C++ actions (Begin={}, End={}, Interrupt={}, Refuse={}, Allow={})",
+                        regBegin, regEnd, regInterrupt, regRefuse, regAllow);
     } else {
         SKSE::log::warn("SkyrimNetIntegration::Register: PublicRegisterCPPAction unavailable.");
     }
@@ -617,6 +790,156 @@ void AddNotableMemory(RE::Actor* a_npc,
 
     SKSE::log::debug("AddNotableMemory: npc=0x{:08X} memId={} type='{}' emotion='{}'",
                      npcId, memId, a_memoryType, a_emotion);
+}
+
+bool IsJevAvailable() {
+    return PublicSendCustomDecisionToLLM != nullptr &&
+           PublicFormIDToUUID != nullptr &&
+           Config::GetSingleton().UseJevMood();
+}
+
+namespace {
+
+std::string NormalizeMoodKey(std::string_view a_raw) {
+    size_t start = 0;
+    while (start < a_raw.size() && std::isspace(static_cast<unsigned char>(a_raw[start]))) ++start;
+    size_t end = a_raw.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(a_raw[end - 1]))) --end;
+
+    std::string out(a_raw.substr(start, end - start));
+    for (char& ch : out) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+std::string FormatRecentDialogueForJev(RE::FormID a_actorId,
+                                       const std::string& a_playerName,
+                                       const std::string& a_npcName) {
+    if (!PublicGetRecentDialogue) return "";
+    if (PublicIsMemorySystemReady && !PublicIsMemorySystemReady()) return "";
+
+    const std::string raw = PublicGetRecentDialogue(static_cast<std::uint32_t>(a_actorId), 8);
+    if (raw.empty() || raw == "[]") return "";
+
+    const auto arr = nlohmann::json::parse(raw, nullptr, false);
+    if (!arr.is_array() || arr.empty()) return "";
+
+    constexpr size_t kMaxTotalChars = 1600;
+    std::string      out;
+    for (const auto& item : arr) {
+        if (!item.is_object()) continue;
+
+        std::string lineText;
+        if (item.contains("data")) {
+            if (item["data"].is_string()) {
+                lineText = item["data"].get<std::string>();
+            } else if (item["data"].is_object() && item["data"].contains("dialogue") &&
+                       item["data"]["dialogue"].is_string()) {
+                lineText = item["data"]["dialogue"].get<std::string>();
+            }
+        }
+        if (lineText.empty()) continue;
+
+        // Collapse embedded newlines into spaces to keep the state block clean
+        for (char& c : lineText) {
+            if (c == '\r' || c == '\n') c = ' ';
+        }
+
+        std::string speakerLabel = a_npcName;
+        if (item.contains("speaker") && item["speaker"].is_string() &&
+            item["speaker"].get<std::string>() == "player") {
+            speakerLabel = a_playerName;
+        } else if (item.contains("npcName") && item["npcName"].is_string() &&
+                   !item["npcName"].get<std::string>().empty()) {
+            speakerLabel = item["npcName"].get<std::string>();
+        }
+
+        const std::string formatted = speakerLabel + ": " + lineText;
+        if (!out.empty() && out.size() + 1 + formatted.size() > kMaxTotalChars) {
+            break;
+        }
+        if (!out.empty()) out.push_back('\n');
+        out += formatted;
+    }
+
+    return out;
+}
+
+}  // namespace
+
+bool EvaluateSceneEndMood(RE::FormID a_actorId,
+                          const std::string& a_playerName,
+                          const std::string& a_npcName,
+                          const std::string& a_gesturesSummary,
+                          const std::string& a_durationSummary,
+                          const std::string& a_endSummary,
+                          std::function<void(std::string moodKey)> a_onResolved) {
+    if (!IsJevAvailable() || a_actorId == 0 || !a_onResolved) {
+        return false;
+    }
+
+    const std::uint64_t npcUUID = PublicFormIDToUUID(static_cast<std::uint32_t>(a_actorId));
+    if (npcUUID == 0) {
+        SKSE::log::debug("EvaluateSceneEndMood: actor 0x{:08X} ('{}') has no SkyrimNet UUID yet; falling back.",
+                         a_actorId, a_npcName);
+        return false;
+    }
+
+    const std::string recentDialogue = FormatRecentDialogueForJev(a_actorId, a_playerName, a_npcName);
+
+    nlohmann::json ctx;
+    ctx["npcUUID"]         = npcUUID;
+    ctx["playerName"]      = a_playerName;
+    ctx["gesturesSummary"] = a_gesturesSummary.empty() ? "brief gentle affection" : a_gesturesSummary;
+    ctx["durationSummary"] = a_durationSummary.empty() ? "a brief moment" : a_durationSummary;
+    ctx["endSummary"]      = a_endSummary;
+    ctx["recentDialogue"]  = recentDialogue;
+
+    const std::string ctxJson = ctx.dump();
+
+    auto cb = [npcName = a_npcName, onResolved = std::move(a_onResolved)](
+                  const char* a_answer, const char* a_resultJson, int a_success) {
+        if (a_success == 1 && a_answer && a_answer[0] != '\0') {
+            const std::string moodKey = NormalizeMoodKey(a_answer);
+            SKSE::log::info("EvaluateSceneEndMood: Jev resolved mood='{}' for '{}'", moodKey, npcName);
+            if (a_resultJson && a_resultJson[0] != '\0') {
+                SKSE::log::debug("EvaluateSceneEndMood: raw Jev result for '{}': {}", npcName, a_resultJson);
+            }
+            onResolved(moodKey);
+            return;
+        }
+
+        std::string errCode = "unknown";
+        std::string errMsg;
+        if (a_resultJson && a_resultJson[0] != '\0') {
+            const auto j = nlohmann::json::parse(a_resultJson, nullptr, false);
+            if (j.is_object()) {
+                if (j.contains("error") && j["error"].is_string()) {
+                    errCode = j["error"].get<std::string>();
+                }
+                if (j.contains("message") && j["message"].is_string()) {
+                    errMsg = j["message"].get<std::string>();
+                }
+            }
+        }
+
+        if (errCode == "no_decisions_route" || errCode == "ai_disabled") {
+            SKSE::log::debug("EvaluateSceneEndMood: Jev unavailable ({}) for '{}'; falling back to Awww! mood.",
+                             errCode, npcName);
+        } else {
+            SKSE::log::warn("EvaluateSceneEndMood: Jev failed ({}: {}) for '{}'; falling back to Awww! mood.",
+                            errCode, errMsg, npcName);
+        }
+        onResolved("");
+    };
+
+    const bool queued = PublicSendCustomDecisionToLLM("awwwnet_scene_mood", ctxJson.c_str(), 3, std::move(cb));
+    if (!queued) {
+        SKSE::log::warn("EvaluateSceneEndMood: PublicSendCustomDecisionToLLM refused to queue task for '{}'.",
+                        a_npcName);
+    }
+    return queued;
 }
 
 }  // namespace AwwwNet::SkyrimNetIntegration

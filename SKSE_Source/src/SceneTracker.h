@@ -65,6 +65,10 @@ public:
     bool CanTriggerSpokenReaction(RE::FormID a_actorId, int a_cooldownSeconds) const;
     void MarkReactionDispatched(RE::FormID a_actorId, int a_inFlightGuardSeconds);
 
+    // Per-actor cooldown for NPC-initiated Awww_BeginAffection
+    bool IsBeginOnCooldown(RE::FormID a_actorId) const;
+    void StartBeginCooldown(RE::FormID a_actorId, int a_cooldownSeconds);
+
     // Called when SkyrimNet emits a "dialogue" / "dialogue_npc" event for an actor
     void OnActorDialogueEmitted(RE::FormID a_actorId);
 
@@ -90,10 +94,11 @@ private:
 
     static constexpr size_t kMaxRecentTouches = 8;
 
-    mutable std::shared_mutex                       m_mutex;
-    std::unordered_map<RE::FormID, ActiveScene>     m_activeScenes;
-    std::unordered_map<RE::FormID, ReactionPacing>  m_pacing;
-    std::unordered_map<RE::FormID, TransientCue>    m_transientCues;
+    mutable std::shared_mutex                                            m_mutex;
+    std::unordered_map<RE::FormID, ActiveScene>                          m_activeScenes;
+    std::unordered_map<RE::FormID, ReactionPacing>                       m_pacing;
+    std::unordered_map<RE::FormID, TransientCue>                         m_transientCues;
+    std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_beginCooldownUntil;
 };
 
 }  // namespace AwwwNet
