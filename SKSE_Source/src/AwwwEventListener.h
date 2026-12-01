@@ -14,6 +14,7 @@ public:
     static AwwwEventListener& GetSingleton();
     static void               Register();
     static void               Reset();
+    static std::uint64_t      GetSessionEpoch();
 
 protected:
     RE::BSEventNotifyControl ProcessEvent(const SKSE::ModCallbackEvent* a_event,

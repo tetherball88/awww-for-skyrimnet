@@ -11,6 +11,8 @@ namespace AwwwNet::AwwwBridge {
 namespace {
 
 std::atomic<const AwwwApi::InterfaceV1*> g_awww{nullptr};
+std::atomic<bool>                        g_awwwPluginDetected{false};
+std::atomic<RE::TESFaction*>             g_relationshipFaction{nullptr};
 
 std::string ToLowerTrimmed(std::string_view a_sv) {
     size_t start = 0;
@@ -68,11 +70,17 @@ void AddUnique(std::vector<std::string>& a_out, std::string_view a_key) {
 void RegisterMessagingListener() {
     if (const auto* messaging = SKSE::GetMessagingInterface()) {
         if (messaging->RegisterListener("Awww", OnAwwwMessage)) {
+            g_awwwPluginDetected.store(true, std::memory_order_release);
             SKSE::log::info("AwwwBridge: registered SKSE messaging listener for 'Awww'.");
         } else {
+            g_awwwPluginDetected.store(false, std::memory_order_release);
             SKSE::log::info("AwwwBridge: 'Awww' plugin not found at kPostLoad (events will still work if installed later, refusal API inactive).");
         }
     }
+}
+
+bool IsPluginDetected() {
+    return g_awwwPluginDetected.load(std::memory_order_acquire);
 }
 
 bool IsConnected() {
@@ -82,6 +90,49 @@ bool IsConnected() {
 std::uint32_t GetAPIVersion() {
     const auto* iface = g_awww.load(std::memory_order_acquire);
     return iface ? iface->version : 0;
+}
+
+void InitRelationshipFaction() {
+    RE::TESFaction* faction = nullptr;
+    if (auto* dh = RE::TESDataHandler::GetSingleton()) {
+        faction = dh->LookupForm<RE::TESFaction>(0x807, "Awww.esp");
+    }
+    if (!faction) {
+        faction = RE::TESForm::LookupByEditorID<RE::TESFaction>("AwwwRelationship");
+    }
+    g_relationshipFaction.store(faction, std::memory_order_release);
+    if (faction) {
+        SKSE::log::info("AwwwBridge: resolved Awww! 2.2.2+ 'AwwwRelationship' faction (0x{:08X}).",
+                        faction->GetFormID());
+    } else {
+        SKSE::log::info("AwwwBridge: 'AwwwRelationship' faction not found (requires Awww! 2.2.2+; dynamic relationship sync inactive).");
+    }
+}
+
+bool HasRelationshipFaction() {
+    return g_relationshipFaction.load(std::memory_order_acquire) != nullptr;
+}
+
+bool SetRelationshipRank(RE::FormID a_actorFormId, std::int8_t a_rank) {
+    auto* faction = g_relationshipFaction.load(std::memory_order_acquire);
+    if (!faction || a_actorFormId == 0) return false;
+
+    auto* actor = RE::TESForm::LookupByID<RE::Actor>(a_actorFormId);
+    if (!actor || actor->IsPlayerRef()) return false;
+
+    const std::int8_t clamped = std::clamp<std::int8_t>(a_rank, 0, 3);
+    const bool        wasIn   = actor->IsInFaction(faction);
+    const std::int32_t oldRank = wasIn ? actor->GetFactionRank(faction, false) : -2;
+    if (wasIn && oldRank == clamped) {
+        SKSE::log::debug("AwwwBridge::SetRelationshipRank: actor '{}' (0x{:08X}) already at rank {}.",
+                         actor->GetName(), a_actorFormId, static_cast<int>(clamped));
+        return true;
+    }
+
+    actor->AddToFaction(faction, clamped);
+    SKSE::log::info("AwwwBridge::SetRelationshipRank: actor '{}' (0x{:08X}) AwwwRelationship rank {} -> {}",
+                    actor->GetName(), a_actorFormId, oldRank, static_cast<int>(clamped));
+    return true;
 }
 
 bool Refuse(RE::FormID a_actorFormId, const std::string& a_what, const std::string& a_reason, float a_seconds) {

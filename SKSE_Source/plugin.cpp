@@ -57,6 +57,13 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* a_message) {
 
         case SKSE::MessagingInterface::kDataLoaded: {
             SKSE::log::info("AwwwNet: kDataLoaded — initializing SkyrimNet integration.");
+            if (AwwwNet::AwwwBridge::IsPluginDetected() && !AwwwNet::AwwwBridge::IsConnected()) {
+                SKSE::log::warn(
+                    "AwwwNet: Awww.dll is loaded, but did not send the v2.2.1+ C++ API (InterfaceV1). "
+                    "Update Awww! to v2.2.1+ (v2.2.2+ for dynamic relationship sync) or reactions and NPC actions will not work.");
+            }
+            AwwwNet::AwwwBridge::InitRelationshipFaction();
+
             if (AwwwNet::SkyrimNetIntegration::InitSkyrimNetAPI()) {
                 SKSE::log::info("AwwwNet: connected to SkyrimNet PublicAPI v{}.",
                                 AwwwNet::SkyrimNetIntegration::GetSkyrimNetAPIVersion());

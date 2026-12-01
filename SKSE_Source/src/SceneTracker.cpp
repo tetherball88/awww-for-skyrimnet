@@ -178,12 +178,34 @@ void SceneTracker::StartBeginCooldown(RE::FormID a_actorId, int a_cooldownSecond
         std::chrono::steady_clock::now() + std::chrono::seconds(a_cooldownSeconds);
 }
 
+bool SceneTracker::TryClaimRelationshipSync(RE::FormID a_actorId, int a_dedupeSeconds) {
+    if (a_actorId == 0) return false;
+    std::unique_lock lock(m_mutex);
+    const auto       now = std::chrono::steady_clock::now();
+    auto             it  = m_lastRelSyncAt.find(a_actorId);
+    if (it != m_lastRelSyncAt.end() && a_dedupeSeconds > 0) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - it->second).count();
+        if (elapsed < a_dedupeSeconds) {
+            return false;
+        }
+    }
+    m_lastRelSyncAt[a_actorId] = now;
+    return true;
+}
+
+void SceneTracker::MarkRelationshipSynced(RE::FormID a_actorId) {
+    if (a_actorId == 0) return;
+    std::unique_lock lock(m_mutex);
+    m_lastRelSyncAt[a_actorId] = std::chrono::steady_clock::now();
+}
+
 void SceneTracker::ClearAll() {
     std::unique_lock lock(m_mutex);
     m_activeScenes.clear();
     m_pacing.clear();
     m_transientCues.clear();
     m_beginCooldownUntil.clear();
+    m_lastRelSyncAt.clear();
 }
 
 }  // namespace AwwwNet

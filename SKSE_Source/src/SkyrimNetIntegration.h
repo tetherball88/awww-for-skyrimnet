@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace AwwwNet::SkyrimNetIntegration {
@@ -52,7 +54,7 @@ void AddNotableMemory(RE::Actor* a_npc,
                       const std::string& a_memoryType,
                       const std::string& a_emotion);
 
-/// True if SkyrimNet exposes Jev Decisions (PublicAPI v12+) and Jev mood evaluation is enabled in settings.
+/// True if SkyrimNet exposes Jev Decisions (PublicAPI v12+) and UUID lookup.
 bool IsJevAvailable();
 
 /// Asynchronously evaluates the NPC's ending mood using SkyrimNet's Jev decision template (`awwwnet_scene_mood`)
@@ -67,5 +69,15 @@ bool EvaluateSceneEndMood(RE::FormID a_actorId,
                           const std::string& a_durationSummary,
                           const std::string& a_endSummary,
                           std::function<void(std::string moodKey)> a_onResolved);
+
+/// Asynchronously evaluates which Awww! 2.2.2 `AwwwRelationship` faction rank (0=stranger, 1=friend,
+/// 2=follower, 3=lover) fits how this NPC currently relates to the player using `awwwnet_relationship_level`.
+/// `a_onResolved` is called on a SkyrimNet worker thread with (rank, levelKey) — rank is std::nullopt on failure.
+/// Do NOT call RE:: functions directly in `a_onResolved`.
+bool EvaluateRelationshipLevel(RE::FormID a_actorId,
+                               const std::string& a_playerName,
+                               const std::string& a_npcName,
+                               const std::string& a_gameHints,
+                               std::function<void(std::optional<std::int8_t> rank, std::string levelKey)> a_onResolved);
 
 }  // namespace AwwwNet::SkyrimNetIntegration

@@ -1,0 +1,37 @@
+{# Decision template: determines which Awww! 2.2.2 relationship tier (`AwwwRelationship` faction rank 0..3)
+   best fits how this NPC currently relates to the player, combining their character profile (bio relationships
+   and any relationship/romance mods), current SkyrimNet mood, recent dialogue, and relevant memories. #}
+{% set _npc = decnpc(npcUUID) %}
+[ state character ]
+{{ _npc.name }}, {{ _npc.gender }} {{ _npc.race }}. Current SkyrimNet mood: {{ get_actor_mood(npcUUID) }}.
+{{ render_character_profile("stable", npcUUID) }}
+[ end state ]
+
+[ state context ]
+Player: {{ playerName }}
+{% if gameHints != "" %}In-game status hints (secondary — character profile & recent dialogue take priority): {{ gameHints }}{% endif %}
+{% if relevantMemories != "" %}
+Relevant memories involving {{ playerName }}:
+{{ relevantMemories }}
+{% endif %}
+[ end state ]
+
+[ state recent_dialogue ]
+{% if recentDialogue != "" %}
+{{ recentDialogue }}
+{% else %}
+No recent spoken dialogue between {{ playerName }} and {{ _npc.name }}.
+{% endif %}
+[ end state ]
+
+[ question relationship_level choice ]
+Decide which Awww! physical-affection comfort level best reflects how {{ _npc.name }} genuinely relates to {{ playerName }} right now.
+Weight `character` (especially relationships, romantic bonds, spouses, lovers, courting, or secret affairs involving {{ playerName }}) and `recent_dialogue` heavily — ignore low vanilla game rank if the character's profile, memories, or dialogue clearly show closeness or romance.
+Conversely, if {{ _npc.name }} is currently hostile, deeply angry, betrayed, or demanding strict physical distance from {{ playerName }} in `recent_dialogue`, pick a more guarded level (`stranger` or `friend`) even if they were close before.
+[ criteria ]
+stranger: unfamiliar, guarded, formal, wary, hostile, or actively upset and pushing {{ playerName }} away (rank 0)
+friend: friendly, polite, or fond acquaintance who would tolerate or warm up to a gentle head pat without romantic intimacy (rank 1)
+follower: trusted companion, close friend, loyal comrade, or warm platonic bond who welcomes gentle head pats and comfort without romantic kissing or cuddling (rank 2)
+lover: romantic partner, lover, spouse, courting partner, or mutual intimate or flirtatious bond with {{ playerName }} where hugs, kisses, cheek caresses, sitting close, and resting together fit (rank 3)
+[ end criteria ]
+[ end question ]

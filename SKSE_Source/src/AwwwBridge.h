@@ -16,11 +16,24 @@ inline constexpr std::array<std::string_view, 17> kAllTouchKeys = {
 /// Register SKSE messaging listener for "Awww" (call at kPostLoad).
 void RegisterMessagingListener();
 
+/// True if SKSE found the "Awww" plugin when registering our listener at kPostLoad.
+bool IsPluginDetected();
+
 /// True if Awww! 2.2.1+ delivered a valid InterfaceV1 at kPostPostLoad.
 bool IsConnected();
 
 /// Returns Awww! API version, or 0 if not connected.
 std::uint32_t GetAPIVersion();
+
+/// Resolves Awww! 2.2.2's `AwwwRelationship` faction (0x807 in Awww.esp). Call once at kDataLoaded.
+void InitRelationshipFaction();
+
+/// True if Awww! 2.2.2's `AwwwRelationship` faction is present in the active load order.
+bool HasRelationshipFaction();
+
+/// Sets an actor's rank in Awww!'s `AwwwRelationship` faction (0=stranger, 1=friend, 2=follower, 3=lover).
+/// Saved automatically with the actor in Skyrim saves. Must be called on the Skyrim game thread.
+bool SetRelationshipRank(RE::FormID a_actorFormId, std::int8_t a_rank);
 
 /// Thread-safe wrappers around AwwwApi::InterfaceV1.
 bool Refuse(RE::FormID a_actorFormId, const std::string& a_what, const std::string& a_reason, float a_seconds);

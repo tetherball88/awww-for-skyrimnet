@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.1.0
+
+### Added
+
+- **Dynamic Awww! 2.2.2+ relationship sync via SkyrimNet Jev** — Added **Sync Awww! relationship level via SkyrimNet Jev** (`awww.relationship.useJevSync`, enabled by default) using Awww! 2.2.2's new `AwwwRelationship` faction (`0x807~Awww.esp`). Zero background polling: runs pre-flight before `Awww_BeginAffection` launches (in parallel while the confirmation popup is open) and once on `Awww_SceneStarted` to set the NPC's Awww! tier (`stranger`, `friend`, `follower`, or `lover`) based on their SkyrimNet profile, relationship mods, memories, and recent dialogue (saved automatically with the NPC; gracefully no-ops on Awww! 2.2.1).
+- **OStimNet `StartCareScene` compatibility mode** — Added **OStimNet StartCareScene compatibility** (`awww.actions.ostimNetBeginMode`) under **SkyrimNet Settings → Plugins → AwwwNet → NPC Agency** with three options (only applies when OStimNet is installed):
+  - `defer_to_ostimnet` *(default)*: automatically hides `Awww_BeginAffection` whenever OStimNet's `StartCareScene` is active so the two actions never compete.
+  - `headpats_only`: keeps `Awww_BeginAffection` available for head pats, lap resting, sitting together, and playful face touches while explicitly deferring hugs & kisses to OStimNet's `StartIntimateScenes`.
+  - `allow_all`: exposes full `Awww_BeginAffection` alongside OStimNet.
+
+### Fixed
+
+- **Guard `Awww_BeginAffection` on Awww! v2.2.1+ API connection** — Prevents NPCs from popping up the `Awww_BeginAffection` modal when an outdated Awww! (< v2.2.1) is installed, and logs a clear startup warning if `Awww.dll` is loaded without `InterfaceV1`.
+- **Humanoid (`ActorTypeNPC`) safeguard in event listener** — Added an explicit `ActorTypeNPC` check on `Awww_SceneStarted`, `Awww_TouchStarted`, and `Awww_SceneEnded` as defense-in-depth so animals/creatures can never trigger spoken reactions or summaries.
+- **Independent Jev availability check** — Decoupled Jev API availability from the ending-mood toggle so ending mood and relationship sync can be enabled or disabled independently.
+
 ## v1.0.1
 
 ### Fixed

@@ -31,7 +31,7 @@ Bring your head pats, hugs, kisses, nose boops, and quiet moments together to li
 ## 📋 Requirements
 
 - **[SkyrimNet](https://www.nexusmods.com/skyrimspecialedition/mods/198346)** (Beta 25 or newer)
-- **[Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040)** (v2.2.1 or newer)
+- **[Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040)** (v2.2.2 or newer recommended; v2.2.1 minimum)
 - **SKSE64** & **Address Library for SKSE Plugins**
 - **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303)** *(optional — recommended)* — displays the Accept / Decline popup when an NPC invites you into an affection scene. Without it, NPC invitations start right away (or you can disable NPC invitations in settings).
 
@@ -43,7 +43,7 @@ Bring your head pats, hugs, kisses, nose boops, and quiet moments together to li
 2. Install with your mod manager (MO2 / Vortex) and enable it after **Awww!** and **SkyrimNet**.
 3. Launch the game and enjoy! You can adjust everything live under **SkyrimNet Settings → Plugins → AwwwNet**.
 
-> **Tip for custom followers (like Serana):** Awww! reads Skyrim's built-in relationship rank to decide whether someone is a stranger, friend, or lover. If a companion treats your head pats like a stranger's and gets annoyed, raising their relationship rank with you lets them warm up and unlock hugs, kisses, and sitting together!
+> **Tip for custom followers (like Serana):** With **Awww! v2.2.2+**, Awww for SkyrimNet automatically syncs each NPC's Awww! relationship level (stranger, friend, companion, or lover) from their SkyrimNet story, romance mods, and recent conversation — unlocking warm reactions, hugs, kisses, sitting together, and lap resting naturally without touching vanilla relationship ranks! *(On Awww! 2.2.1, Awww! falls back to Skyrim's vanilla relationship rank.)*
 
 ---
 

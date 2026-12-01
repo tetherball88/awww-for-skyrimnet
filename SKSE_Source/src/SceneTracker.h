@@ -69,6 +69,10 @@ public:
     bool IsBeginOnCooldown(RE::FormID a_actorId) const;
     void StartBeginCooldown(RE::FormID a_actorId, int a_cooldownSeconds);
 
+    // Short dedupe guard so BeginAffection pre-flight -> SceneStarted (or rapid reopen) won't double-fire Jev
+    bool TryClaimRelationshipSync(RE::FormID a_actorId, int a_dedupeSeconds);
+    void MarkRelationshipSynced(RE::FormID a_actorId);
+
     // Called when SkyrimNet emits a "dialogue" / "dialogue_npc" event for an actor
     void OnActorDialogueEmitted(RE::FormID a_actorId);
 
@@ -99,6 +103,7 @@ private:
     std::unordered_map<RE::FormID, ReactionPacing>                       m_pacing;
     std::unordered_map<RE::FormID, TransientCue>                         m_transientCues;
     std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_beginCooldownUntil;
+    std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_lastRelSyncAt;
 };
 
 }  // namespace AwwwNet

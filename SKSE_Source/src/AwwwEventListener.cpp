@@ -1,14 +1,40 @@
 #include "PCH.h"
 
 #include "AwwwEventListener.h"
+#include "AwwwBridge.h"
 #include "Config.h"
 #include "SceneTracker.h"
 #include "SkyrimNetIntegration.h"
 #include "SummaryBuilder.h"
 
+#include <format>
+
 namespace AwwwNet {
 
 namespace {
+
+bool IsHumanoidNpc(RE::Actor* a_actor) {
+    if (!a_actor || a_actor->IsPlayerRef()) return false;
+    static RE::BGSKeyword* s_actorTypeNpc = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("ActorTypeNPC");
+    if (s_actorTypeNpc && !a_actor->HasKeyword(s_actorTypeNpc)) {
+        return false;
+    }
+    return true;
+}
+
+std::string BuildSceneGameHints(RE::Actor* a_actor, const std::string& a_awwwRel) {
+    if (!a_actor) return "";
+    static RE::TESFaction* s_marriedFac  = RE::TESForm::LookupByID<RE::TESFaction>(0x000C6472);
+    static RE::TESFaction* s_followerFac = RE::TESForm::LookupByID<RE::TESFaction>(0x0005C84E);
+
+    const bool married  = s_marriedFac && a_actor->IsInFaction(s_marriedFac);
+    const bool follower = a_actor->IsPlayerTeammate() || (s_followerFac && a_actor->IsInFaction(s_followerFac));
+
+    return std::format("Awww! opened with rel='{}', vanilla married={}, follower/teammate={}",
+                       a_awwwRel,
+                       married ? "yes" : "no",
+                       follower ? "yes" : "no");
+}
 
 std::string GetActorName(RE::Actor* a_actor, const char* a_fallback = "Someone") {
     if (!a_actor) return a_fallback;
@@ -45,6 +71,10 @@ void AwwwEventListener::Register() {
 
 void AwwwEventListener::Reset() {
     GetSingleton().m_sessionEpoch.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::uint64_t AwwwEventListener::GetSessionEpoch() {
+    return GetSingleton().m_sessionEpoch.load(std::memory_order_relaxed);
 }
 
 RE::BSEventNotifyControl AwwwEventListener::ProcessEvent(const SKSE::ModCallbackEvent* a_event,
@@ -111,7 +141,7 @@ void AwwwEventListener::HandleSceneStarted(RE::FormID a_actorId, const std::stri
 
     auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
     auto* player = RE::PlayerCharacter::GetSingleton();
-    if (!npc || npc->IsPlayerRef()) return;
+    if (!IsHumanoidNpc(npc)) return;
 
     const auto payload    = SummaryBuilder::ParseSceneStarted(a_strArg);
     const std::string npcName    = GetActorName(npc);
@@ -134,6 +164,32 @@ void AwwwEventListener::HandleSceneStarted(RE::FormID a_actorId, const std::stri
     } else {
         SkyrimNetIntegration::RegisterSilentContext(npc, player, desc, "touch");
     }
+
+    // On-open Jev relationship sync (Awww! 2.2.2+): zero polling — runs once when Awww! opens
+    // (skipped if Awww_BeginAffection pre-flight just synced this actor within the last 15s).
+    if (cfg.UseJevRelationshipSync() &&
+        AwwwBridge::HasRelationshipFaction() &&
+        SkyrimNetIntegration::IsJevAvailable() &&
+        SceneTracker::GetSingleton().TryClaimRelationshipSync(a_actorId, 15)) {
+        const std::uint64_t epoch     = m_sessionEpoch.load(std::memory_order_relaxed);
+        const std::string   gameHints = BuildSceneGameHints(npc, payload.rel);
+        SkyrimNetIntegration::EvaluateRelationshipLevel(
+            a_actorId,
+            playerName,
+            npcName,
+            gameHints,
+            [this, epoch, a_actorId](std::optional<std::int8_t> a_rank, std::string) {
+                if (!a_rank.has_value()) return;
+                if (auto* taskIF = SKSE::GetTaskInterface()) {
+                    const std::int8_t rank = *a_rank;
+                    taskIF->AddTask([this, epoch, a_actorId, rank]() {
+                        if (epoch != m_sessionEpoch.load(std::memory_order_relaxed)) return;
+                        if (!Config::GetSingleton().Enabled()) return;
+                        AwwwBridge::SetRelationshipRank(a_actorId, rank);
+                    });
+                }
+            });
+    }
 }
 
 void AwwwEventListener::HandleTouchStarted(RE::FormID a_actorId, const std::string& a_strArg, float a_numArg) {
@@ -142,7 +198,7 @@ void AwwwEventListener::HandleTouchStarted(RE::FormID a_actorId, const std::stri
 
     auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
     auto* player = RE::PlayerCharacter::GetSingleton();
-    if (!npc || npc->IsPlayerRef()) return;
+    if (!IsHumanoidNpc(npc)) return;
 
     const auto        payload    = SummaryBuilder::ParseTouchStarted(a_strArg, a_numArg);
     const std::string npcName    = GetActorName(npc);
@@ -181,7 +237,7 @@ void AwwwEventListener::HandleSceneEnded(RE::FormID a_actorId, const std::string
 
     auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
     auto* player = RE::PlayerCharacter::GetSingleton();
-    if (!npc || npc->IsPlayerRef()) return;
+    if (!IsHumanoidNpc(npc)) return;
 
     const auto        payload    = SummaryBuilder::ParseSceneEnded(a_strArg, a_numArg);
     const std::string npcName    = GetActorName(npc);

@@ -171,6 +171,7 @@ $RequiredPaths = @(
     "SKSE\Plugins\AwwwNet.dll",
     $ManifestYamlRel,
     $ManifestJsonRel,
+    "SKSE\Plugins\SkyrimNet\external\tetherball88.awwwnet\prompts\decisions\awwwnet_relationship_level.prompt",
     "SKSE\Plugins\SkyrimNet\external\tetherball88.awwwnet\prompts\decisions\awwwnet_scene_mood.prompt",
     "SKSE\Plugins\SkyrimNet\external\tetherball88.awwwnet\prompts\submodules\system_head\0205_awww_scene.prompt",
     "SKSE\Plugins\SkyrimNet\external\tetherball88.awwwnet\prompts\submodules\user_final_instructions\0806_awww_transient_cue.prompt"

@@ -2,6 +2,7 @@
 
 #include "SkyrimNetIntegration.h"
 #include "AwwwBridge.h"
+#include "AwwwEventListener.h"
 #include "Config.h"
 #include "ConfirmationUI.h"
 #include "RefusalManager.h"
@@ -63,6 +64,22 @@ bool IsInOStimScene(RE::Actor* a_actor) {
     return s_ostimFaction && a_actor->IsInFaction(s_ostimFaction);
 }
 
+bool IsOStimNetLoaded() {
+    static const bool s_hasDll = (GetModuleHandleA("OStimNet.dll") != nullptr);
+    if (s_hasDll) return true;
+    return PublicHasDecorator && PublicHasDecorator("is_start_care_scene_available");
+}
+
+bool IsOStimNetCareActive() {
+    if (!IsOStimNetLoaded()) return false;
+    static RE::TESGlobal* s_ostimPlayerGlobal =
+        RE::TESForm::LookupByEditorID<RE::TESGlobal>("skyrimnet_sexlab_ostim_player");
+    if (s_ostimPlayerGlobal && static_cast<int>(s_ostimPlayerGlobal->value) != 1) {
+        return false;
+    }
+    return true;
+}
+
 bool CanPlayerStartAwwwScene() {
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!player) return false;
@@ -118,8 +135,21 @@ void DispatchPapyrusShortLived(RE::FormID a_npcId,
 // SkyrimNet Custom C++ Actions
 // =============================================================================
 
+std::string BuildActorGameHints(RE::Actor* a_actor) {
+    if (!a_actor) return "";
+    static RE::TESFaction* s_marriedFac  = RE::TESForm::LookupByID<RE::TESFaction>(0x000C6472);
+    static RE::TESFaction* s_followerFac = RE::TESForm::LookupByID<RE::TESFaction>(0x0005C84E);
+
+    const bool married  = s_marriedFac && a_actor->IsInFaction(s_marriedFac);
+    const bool follower = a_actor->IsPlayerTeammate() || (s_followerFac && a_actor->IsInFaction(s_followerFac));
+
+    return std::format("vanilla married={}, follower/teammate={}",
+                       married ? "yes" : "no",
+                       follower ? "yes" : "no");
+}
+
 bool ExecuteBeginAffection(RE::Actor* a_actor, std::string a_jsonParams) {
-    if (!a_actor || !CanPlayerStartAwwwScene()) return false;
+    if (!a_actor || !AwwwBridge::IsConnected() || !CanPlayerStartAwwwScene()) return false;
     if (SceneTracker::GetSingleton().HasAnyActiveScene()) return false;
 
     const auto  j = nlohmann::json::parse(a_jsonParams, nullptr, false);
@@ -128,11 +158,18 @@ bool ExecuteBeginAffection(RE::Actor* a_actor, std::string a_jsonParams) {
         reason = j["reason"].get<std::string>();
     }
 
-    const RE::FormID  actorId    = a_actor->GetFormID();
-    const std::string npcName    = GetSafeActorName(a_actor);
-    const auto&       cfg        = Config::GetSingleton();
-    const int         cooldown   = cfg.BeginCooldownSeconds();
-    const int         declineCd  = cfg.BeginDeclineCooldownSeconds();
+    const RE::FormID    actorId    = a_actor->GetFormID();
+    const std::string   npcName    = GetSafeActorName(a_actor);
+    auto*               player     = RE::PlayerCharacter::GetSingleton();
+    const std::string   playerName = GetSafeActorName(player, "Player");
+    const std::string   gameHints  = BuildActorGameHints(a_actor);
+    const auto&         cfg        = Config::GetSingleton();
+    const int           cooldown   = cfg.BeginCooldownSeconds();
+    const int           declineCd  = cfg.BeginDeclineCooldownSeconds();
+    const std::uint64_t epoch      = AwwwEventListener::GetSessionEpoch();
+    const bool          wantSync   = cfg.UseJevRelationshipSync() &&
+                                     AwwwBridge::HasRelationshipFaction() &&
+                                     IsJevAvailable();
 
     if (cfg.ConfirmBeginAction() && ConfirmationUI::GetSingleton().IsAvailable()) {
         auto onAccept = [actorId, npcName, cooldown]() {
@@ -163,6 +200,25 @@ bool ExecuteBeginAffection(RE::Actor* a_actor, std::string a_jsonParams) {
         const bool shown = ConfirmationUI::GetSingleton().ShowBeginConfirmation(
             npcName, reason, std::move(onAccept), std::move(onDecline));
         if (shown) {
+            // Run pre-flight Jev relationship sync while the modal is on screen so AwwwRelationship
+            // is already updated before the player clicks Accept (zero added latency).
+            if (wantSync && SceneTracker::GetSingleton().TryClaimRelationshipSync(actorId, 15)) {
+                EvaluateRelationshipLevel(
+                    actorId,
+                    playerName,
+                    npcName,
+                    gameHints,
+                    [epoch, actorId](std::optional<std::int8_t> a_rank, std::string) {
+                        if (!a_rank.has_value()) return;
+                        if (auto* taskIF = SKSE::GetTaskInterface()) {
+                            const std::int8_t rank = *a_rank;
+                            taskIF->AddTask([epoch, actorId, rank]() {
+                                if (epoch != AwwwEventListener::GetSessionEpoch()) return;
+                                AwwwBridge::SetRelationshipRank(actorId, rank);
+                            });
+                        }
+                    });
+            }
             return true;
         }
         // If another modal was already active, don't bypass confirmation
@@ -172,6 +228,36 @@ bool ExecuteBeginAffection(RE::Actor* a_actor, std::string a_jsonParams) {
     }
 
     SceneTracker::GetSingleton().StartBeginCooldown(actorId, cooldown);
+
+    // No modal: run pre-flight Jev relationship check right before calling Awww.Begin so
+    // Awww! opens with the resolved relationship level on the first try.
+    if (wantSync && SceneTracker::GetSingleton().TryClaimRelationshipSync(actorId, 15)) {
+        const bool queued = EvaluateRelationshipLevel(
+            actorId,
+            playerName,
+            npcName,
+            gameHints,
+            [epoch, actorId, npcName](std::optional<std::int8_t> a_rank, std::string) {
+                if (auto* taskIF = SKSE::GetTaskInterface()) {
+                    taskIF->AddTask([epoch, actorId, npcName, a_rank]() {
+                        if (epoch != AwwwEventListener::GetSessionEpoch()) return;
+                        if (a_rank.has_value()) {
+                            AwwwBridge::SetRelationshipRank(actorId, *a_rank);
+                        }
+                        if (!CanPlayerStartAwwwScene() || SceneTracker::GetSingleton().HasAnyActiveScene()) {
+                            SKSE::log::info("Action Awww_BeginAffection: pre-flight finished for '{}' but scene state changed, aborting.",
+                                            npcName);
+                            return;
+                        }
+                        AwwwBridge::Begin(actorId);
+                    });
+                }
+            });
+        if (queued) {
+            return true;
+        }
+    }
+
     return AwwwBridge::Begin(actorId);
 }
 
@@ -439,7 +525,25 @@ void Register() {
     // 2. Native C++ Actions (v2+)
     // -------------------------------------------------------------------------
     if (PublicRegisterCPPAction) {
-        const std::string beginSchema = R"({
+        const bool        ostimNetLoaded  = IsOStimNetLoaded();
+        const std::string ostimBeginMode  = Config::GetSingleton().OStimNetBeginMode();
+        // When OStimNet is installed and not in 'allow_all' mode, register the scoped head-pats/lap/sit
+        // description so live toggling between 'defer_to_ostimnet' and 'headpats_only' works immediately
+        // without competing with OStimNet's StartCareScene (hugs & kisses).
+        const bool narrowBeginDesc = ostimNetLoaded && (ostimBeginMode != "allow_all");
+
+        const std::string beginSchema = narrowBeginDesc
+            ? R"({
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "Short in-character description of what you are inviting (e.g. 'leans in for a head pat', 'wants to sit close together', 'wants to rest in your lap')."
+                }
+            },
+            "required": ["reason"]
+        })"
+            : R"({
             "type": "object",
             "properties": {
                 "reason": {
@@ -450,14 +554,23 @@ void Register() {
             "required": ["reason"]
         })";
 
+        const std::string beginDescription = narrowBeginDesc
+            ? "Invite the player into a close Awww! physical affection moment for gestures OStimNet does not cover — "
+              "head pats, sitting closely together, resting in their lap, cheek caresses, or playful face touches "
+              "(nose boops, pokes). Do NOT use this for standard hugs or kisses (use StartIntimateScenes instead). "
+              "Use ONLY when you genuinely want this closeness with the player right now and are standing close to them."
+            : "Invite the player into a close physical affection / head-patting interaction (so they can pat your head, "
+              "hug you, kiss you, sit closely together, or let you rest in their lap). Use ONLY when you genuinely want "
+              "physical closeness with the player right now and are standing close to them.";
+
         const bool regBegin = PublicRegisterCPPAction(
             "Awww_BeginAffection",
-            "Invite the player into a close physical affection / head-patting interaction (so they can pat your head, "
-            "hug you, kiss you, sit closely together, or let you rest in their lap). Use ONLY when you genuinely want "
-            "physical closeness with the player right now and are standing close to them.",
+            beginDescription,
             [](RE::Actor* a_actor) -> bool {
                 const auto& cfg = Config::GetSingleton();
                 if (!cfg.Enabled() || !cfg.AllowBeginAction()) return false;
+                if (!AwwwBridge::IsConnected()) return false;
+                if (cfg.OStimNetBeginMode() == "defer_to_ostimnet" && IsOStimNetCareActive()) return false;
                 if (SceneTracker::GetSingleton().HasAnyActiveScene()) return false;
                 if (ConfirmationUI::GetSingleton().HasPendingModal()) return false;
                 if (!IsHumanoidAdultNpc(a_actor) || IsActorSleeping(a_actor) || a_actor->IsOnMount()) return false;
@@ -475,6 +588,9 @@ void Register() {
             "",
             "",
             "");
+
+        SKSE::log::info("SkyrimNetIntegration: Awww_BeginAffection OStimNet detected={}, mode='{}', scope='{}'",
+                        ostimNetLoaded, ostimBeginMode, narrowBeginDesc ? "headpats_only" : "full");
 
         const std::string endSchema = R"({
             "type": "object",
@@ -793,9 +909,7 @@ void AddNotableMemory(RE::Actor* a_npc,
 }
 
 bool IsJevAvailable() {
-    return PublicSendCustomDecisionToLLM != nullptr &&
-           PublicFormIDToUUID != nullptr &&
-           Config::GetSingleton().UseJevMood();
+    return PublicSendCustomDecisionToLLM != nullptr && PublicFormIDToUUID != nullptr;
 }
 
 namespace {
@@ -864,6 +978,41 @@ std::string FormatRecentDialogueForJev(RE::FormID a_actorId,
     }
 
     return out;
+}
+
+std::string FormatRelevantMemoriesForJev(RE::FormID a_actorId, const std::string& a_playerName) {
+    if (!PublicGetMemoriesForActor || a_playerName.empty()) return "";
+    if (PublicIsMemorySystemReady && !PublicIsMemorySystemReady()) return "";
+
+    const std::string raw = PublicGetMemoriesForActor(static_cast<std::uint32_t>(a_actorId), 4, a_playerName.c_str());
+    if (raw.empty() || raw == "[]") return "";
+
+    const auto arr = nlohmann::json::parse(raw, nullptr, false);
+    if (!arr.is_array() || arr.empty()) return "";
+
+    constexpr size_t kMaxTotalChars = 600;
+    std::string      out;
+    for (const auto& item : arr) {
+        if (!item.is_object() || !item.contains("text") || !item["text"].is_string()) continue;
+        std::string text = item["text"].get<std::string>();
+        if (text.empty()) continue;
+        for (char& c : text) {
+            if (c == '\r' || c == '\n') c = ' ';
+        }
+        const std::string line = "- " + text;
+        if (!out.empty() && out.size() + 1 + line.size() > kMaxTotalChars) break;
+        if (!out.empty()) out.push_back('\n');
+        out += line;
+    }
+    return out;
+}
+
+std::optional<std::int8_t> ParseRelationshipRankKey(std::string_view a_key) {
+    if (a_key == "stranger") return static_cast<std::int8_t>(0);
+    if (a_key == "friend")   return static_cast<std::int8_t>(1);
+    if (a_key == "follower") return static_cast<std::int8_t>(2);
+    if (a_key == "lover")    return static_cast<std::int8_t>(3);
+    return std::nullopt;
 }
 
 }  // namespace
@@ -937,6 +1086,85 @@ bool EvaluateSceneEndMood(RE::FormID a_actorId,
     const bool queued = PublicSendCustomDecisionToLLM("awwwnet_scene_mood", ctxJson.c_str(), 3, std::move(cb));
     if (!queued) {
         SKSE::log::warn("EvaluateSceneEndMood: PublicSendCustomDecisionToLLM refused to queue task for '{}'.",
+                        a_npcName);
+    }
+    return queued;
+}
+
+bool EvaluateRelationshipLevel(RE::FormID a_actorId,
+                               const std::string& a_playerName,
+                               const std::string& a_npcName,
+                               const std::string& a_gameHints,
+                               std::function<void(std::optional<std::int8_t> rank, std::string levelKey)> a_onResolved) {
+    if (!IsJevAvailable() || a_actorId == 0 || !a_onResolved) {
+        return false;
+    }
+
+    const std::uint64_t npcUUID = PublicFormIDToUUID(static_cast<std::uint32_t>(a_actorId));
+    if (npcUUID == 0) {
+        SKSE::log::debug("EvaluateRelationshipLevel: actor 0x{:08X} ('{}') has no SkyrimNet UUID yet; skipping.",
+                         a_actorId, a_npcName);
+        return false;
+    }
+
+    const std::string recentDialogue   = FormatRecentDialogueForJev(a_actorId, a_playerName, a_npcName);
+    const std::string relevantMemories = FormatRelevantMemoriesForJev(a_actorId, a_playerName);
+
+    nlohmann::json ctx;
+    ctx["npcUUID"]          = npcUUID;
+    ctx["playerName"]       = a_playerName;
+    ctx["gameHints"]        = a_gameHints;
+    ctx["relevantMemories"] = relevantMemories;
+    ctx["recentDialogue"]   = recentDialogue;
+
+    const std::string ctxJson = ctx.dump();
+
+    auto cb = [npcName = a_npcName, onResolved = std::move(a_onResolved)](
+                  const char* a_answer, const char* a_resultJson, int a_success) {
+        if (a_success == 1 && a_answer && a_answer[0] != '\0') {
+            const std::string key  = NormalizeMoodKey(a_answer);
+            const auto        rank = ParseRelationshipRankKey(key);
+            if (rank.has_value()) {
+                SKSE::log::info("EvaluateRelationshipLevel: Jev resolved '{}' (rank {}) for '{}'",
+                                key, static_cast<int>(*rank), npcName);
+            } else {
+                SKSE::log::warn("EvaluateRelationshipLevel: Jev returned unrecognized key '{}' for '{}'",
+                                key, npcName);
+            }
+            if (a_resultJson && a_resultJson[0] != '\0') {
+                SKSE::log::debug("EvaluateRelationshipLevel: raw Jev result for '{}': {}", npcName, a_resultJson);
+            }
+            onResolved(rank, key);
+            return;
+        }
+
+        std::string errCode = "unknown";
+        std::string errMsg;
+        if (a_resultJson && a_resultJson[0] != '\0') {
+            const auto j = nlohmann::json::parse(a_resultJson, nullptr, false);
+            if (j.is_object()) {
+                if (j.contains("error") && j["error"].is_string()) {
+                    errCode = j["error"].get<std::string>();
+                }
+                if (j.contains("message") && j["message"].is_string()) {
+                    errMsg = j["message"].get<std::string>();
+                }
+            }
+        }
+
+        if (errCode == "no_decisions_route" || errCode == "ai_disabled") {
+            SKSE::log::debug("EvaluateRelationshipLevel: Jev unavailable ({}) for '{}'; leaving Awww! rank unchanged.",
+                             errCode, npcName);
+        } else {
+            SKSE::log::warn("EvaluateRelationshipLevel: Jev failed ({}: {}) for '{}'; leaving Awww! rank unchanged.",
+                            errCode, errMsg, npcName);
+        }
+        onResolved(std::nullopt, "");
+    };
+
+    const bool queued = PublicSendCustomDecisionToLLM("awwwnet_relationship_level", ctxJson.c_str(), 4, std::move(cb));
+    if (!queued) {
+        SKSE::log::warn("EvaluateRelationshipLevel: PublicSendCustomDecisionToLLM refused to queue task for '{}'.",
                         a_npcName);
     }
     return queued;

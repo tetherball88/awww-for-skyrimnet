@@ -51,9 +51,13 @@ public:
     bool TouchReactPoke() const;
     bool TouchReactCloseActions() const;
 
+    // Relationship Sync (Awww! 2.2.2+)
+    bool UseJevRelationshipSync() const;
+
     // NPC Agency Actions (Begin / End / Interrupt / Refuse / Allow)
-    bool  AllowBeginAction() const;
-    bool  ConfirmBeginAction() const;
+    bool        AllowBeginAction() const;
+    std::string OStimNetBeginMode() const;
+    bool        ConfirmBeginAction() const;
     float BeginMaxDistance() const;
     int   BeginCooldownSeconds() const;
     int   BeginDeclineCooldownSeconds() const;

@@ -120,8 +120,18 @@ bool Config::TouchReactPlayfulTease() const { return GetBool("awww.touches.playf
 bool Config::TouchReactPoke() const { return GetBool("awww.touches.poke", false); }
 bool Config::TouchReactCloseActions() const { return GetBool("awww.touches.closeActions", true); }
 
+// Relationship Sync (Awww! 2.2.2+)
+bool Config::UseJevRelationshipSync() const { return GetBool("awww.relationship.useJevSync", true); }
+
 // NPC Agency Actions
-bool  Config::AllowBeginAction() const { return GetBool("awww.actions.allowBegin", true); }
+bool Config::AllowBeginAction() const { return GetBool("awww.actions.allowBegin", true); }
+std::string Config::OStimNetBeginMode() const {
+    const std::string val = GetValue("awww.actions.ostimNetBeginMode", "defer_to_ostimnet");
+    if (val == "headpats_only" || val == "allow_all") {
+        return val;
+    }
+    return "defer_to_ostimnet";
+}
 bool  Config::ConfirmBeginAction() const { return GetBool("awww.actions.confirmBegin", true); }
 float Config::BeginMaxDistance() const {
     return static_cast<float>(GetInt("awww.actions.beginMaxDistance", 250, 100, 250));

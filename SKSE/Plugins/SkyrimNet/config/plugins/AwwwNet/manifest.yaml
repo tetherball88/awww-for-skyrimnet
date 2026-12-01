@@ -1,6 +1,6 @@
 plugin:
   name: "AwwwNet"
-  version: "1.0.1"
+  version: "1.1.0"
   description: "Awww! (head pats, kisses, hugs, lap & sit affection) integration for SkyrimNet."
   icon: "💛"
 
@@ -161,12 +161,30 @@ schema:
       description: "Trigger spoken reactions for hugs, lying in lap, sitting together, putting feet up, and thigh touches."
       category: "Touch Categories"
 
+    # Relationship Sync (Awww! 2.2.2+)
+    - name: "Sync Awww! relationship level via SkyrimNet Jev"
+      path: "awww.relationship.useJevSync"
+      type: "bool"
+      defaultValue: true
+      description: "Requires Awww! 2.2.2+ (AwwwRelationship faction). Runs a fast on-demand SkyrimNet Jev check when an NPC invites affection (pre-flight before Awww! opens) or when you open Awww! on an NPC (saved for future opens — zero background polling) to set their Awww! comfort tier (stranger / friend / follower / lover) from their character profile, romance mods, memories, and recent dialogue."
+      category: "Relationship Sync"
+
     # NPC Agency (Begin / End / Interrupt / Refusals)
     - name: "Allow NPCs to invite affection scenes (Awww_BeginAffection)"
       path: "awww.actions.allowBegin"
       type: "bool"
       defaultValue: true
       description: "Expose Awww_BeginAffection so nearby NPCs can invite the player into an Awww! head-patting / physical affection scene."
+      category: "NPC Agency"
+    - name: "OStimNet StartCareScene compatibility"
+      path: "awww.actions.ostimNetBeginMode"
+      type: "select"
+      options:
+        - "defer_to_ostimnet"
+        - "headpats_only"
+        - "allow_all"
+      defaultValue: "defer_to_ostimnet"
+      description: "Controls how Awww_BeginAffection behaves when OStimNet is installed (no effect if OStimNet is absent). 'defer_to_ostimnet': hides Awww_BeginAffection while OStimNet StartCareScene is active so they never compete (live). 'headpats_only': keeps Awww_BeginAffection for head pats, lap resting, sitting together, and playful touches while deferring hugs & kisses to OStimNet (live from defer_to_ostimnet). 'allow_all': exposes full Awww_BeginAffection alongside OStimNet (restart to switch action wording to/from allow_all)."
       category: "NPC Agency"
     - name: "Confirm before NPC starts Awww! scene"
       path: "awww.actions.confirmBegin"
