@@ -20,7 +20,7 @@ Bring your head pats, hugs, kisses, nose boops, and quiet moments together to li
   When a moment wraps up, SkyrimNet receives a clear summary of what happened — how long you lingered, what gestures you shared, how they felt by the end, and whether they drifted off to sleep or lost patience — so they can naturally bring it up in future conversations.
 - **True NPC Agency & Boundaries**
   NPCs aren't just passive dolls:
-  - **Invite you closer:** Companions or lovers who are feeling affectionate can invite you into an Awww! moment on their own (with an optional Accept / Decline popup so your camera is never taken by surprise).
+  - **Invite you closer *(optional, disabled by default)*:** Enable NPC invitations in settings so companions or lovers who are feeling affectionate can invite you into an Awww! moment on their own (with an optional Accept / Decline popup so your camera is never taken by surprise).
   - **Pull back or wrap up:** An NPC can stop a touch they don't like, or gently (or firmly!) step away when they're ready to move on.
   - **Set & lift boundaries:** If you push a stranger too far or annoy a partner, they can refuse specific touches (like kisses, hugs, face touches, or all affection) with an in-character reason — and those boundaries stay remembered even after you save and reload. When you make up later, they can choose to lift them again!
 - **Live In-Game Customization**
@@ -33,7 +33,7 @@ Bring your head pats, hugs, kisses, nose boops, and quiet moments together to li
 - **[SkyrimNet](https://www.nexusmods.com/skyrimspecialedition/mods/198346)** (Beta 25 or newer)
 - **[Awww!](https://www.nexusmods.com/skyrimspecialedition/mods/199040)** (v2.2.2 or newer recommended; v2.2.1 minimum)
 - **SKSE64** & **Address Library for SKSE Plugins**
-- **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303)** *(optional — recommended)* — displays the Accept / Decline popup when an NPC invites you into an affection scene. Without it, NPC invitations start right away (or you can disable NPC invitations in settings).
+- **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303)** *(optional — recommended if enabling NPC invitations)* — displays the Accept / Decline popup when an NPC invites you into an affection scene. Without it, enabled NPC invitations start right away.
 
 ---
 

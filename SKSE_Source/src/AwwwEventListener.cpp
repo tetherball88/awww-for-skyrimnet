@@ -7,11 +7,22 @@
 #include "SkyrimNetIntegration.h"
 #include "SummaryBuilder.h"
 
+#include <chrono>
 #include <format>
+#include <thread>
 
 namespace AwwwNet {
 
 namespace {
+
+std::int8_t MapAwwwRelToRank(const std::string& a_rel, bool a_lover) {
+    if (a_lover || a_rel == "spouse" || a_rel == "wife" || a_rel == "lover") {
+        return 3;
+    }
+    if (a_rel == "follower") return 2;
+    if (a_rel == "friend")   return 1;
+    return 0;
+}
 
 bool IsHumanoidNpc(RE::Actor* a_actor) {
     if (!a_actor || a_actor->IsPlayerRef()) return false;
@@ -143,19 +154,26 @@ void AwwwEventListener::HandleSceneStarted(RE::FormID a_actorId, const std::stri
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!IsHumanoidNpc(npc)) return;
 
-    const auto payload    = SummaryBuilder::ParseSceneStarted(a_strArg);
-    const std::string npcName    = GetActorName(npc);
-    const std::string playerName = GetActorName(player, "Player");
+    const auto        payload         = SummaryBuilder::ParseSceneStarted(a_strArg);
+    const std::string npcName         = GetActorName(npc);
+    const std::string playerName      = GetActorName(player, "Player");
+    const bool        isRefreshReopen = SceneTracker::GetSingleton().ConsumePendingRefreshStart(a_actorId);
 
     SceneTracker::GetSingleton().OnSceneStarted(
         a_actorId, npcName, payload.rel, payload.lover, payload.seated, payload.asleep);
 
-    SKSE::log::debug("Awww_SceneStarted: npc='{}' (0x{:08X}) rel='{}' lover={} seated={} asleep={}",
-                     npcName, a_actorId, payload.rel, payload.lover, payload.seated, payload.asleep);
+    if (isRefreshReopen) {
+        SKSE::log::info("Awww_SceneStarted: reopened '{}' (0x{:08X}) after relationship refresh (rel='{}', lover={}).",
+                        npcName, a_actorId, payload.rel, payload.lover);
+    } else {
+        SKSE::log::debug("Awww_SceneStarted: npc='{}' (0x{:08X}) rel='{}' lover={} seated={} asleep={}",
+                         npcName, a_actorId, payload.rel, payload.lover, payload.seated, payload.asleep);
+    }
 
     const std::string desc = SummaryBuilder::BuildSceneStartDescription(playerName, npcName, payload);
 
-    if (cfg.EnableStartNarration() &&
+    if (!isRefreshReopen &&
+        cfg.EnableStartNarration() &&
         !cfg.MuteSpokenReactions() &&
         !payload.asleep &&
         !SkyrimNetIntegration::IsActorBusyOrSpeaking(npc) &&
@@ -166,26 +184,54 @@ void AwwwEventListener::HandleSceneStarted(RE::FormID a_actorId, const std::stri
     }
 
     // On-open Jev relationship sync (Awww! 2.2.2+): zero polling — runs once when Awww! opens
-    // (skipped if Awww_BeginAffection pre-flight just synced this actor within the last 15s).
-    if (cfg.UseJevRelationshipSync() &&
+    // (skipped on synthetic refresh reopens or if BeginAffection pre-flight just synced within 15s).
+    if (!isRefreshReopen &&
+        cfg.UseJevRelationshipSync() &&
         AwwwBridge::HasRelationshipFaction() &&
         SkyrimNetIntegration::IsJevAvailable() &&
         SceneTracker::GetSingleton().TryClaimRelationshipSync(a_actorId, 15)) {
-        const std::uint64_t epoch     = m_sessionEpoch.load(std::memory_order_relaxed);
-        const std::string   gameHints = BuildSceneGameHints(npc, payload.rel);
+        const std::uint64_t epoch      = m_sessionEpoch.load(std::memory_order_relaxed);
+        const std::int8_t   openedRank = MapAwwwRelToRank(payload.rel, payload.lover);
+        const bool          asleep     = payload.asleep;
+        const std::string   gameHints  = BuildSceneGameHints(npc, payload.rel);
         SkyrimNetIntegration::EvaluateRelationshipLevel(
             a_actorId,
             playerName,
             npcName,
             gameHints,
-            [this, epoch, a_actorId](std::optional<std::int8_t> a_rank, std::string) {
+            [this, epoch, a_actorId, npcName, openedRank, asleep](std::optional<std::int8_t> a_rank, std::string) {
                 if (!a_rank.has_value()) return;
                 if (auto* taskIF = SKSE::GetTaskInterface()) {
-                    const std::int8_t rank = *a_rank;
-                    taskIF->AddTask([this, epoch, a_actorId, rank]() {
+                    const std::int8_t resolvedRank = *a_rank;
+                    taskIF->AddTask([this, epoch, a_actorId, npcName, openedRank, asleep, resolvedRank]() {
                         if (epoch != m_sessionEpoch.load(std::memory_order_relaxed)) return;
-                        if (!Config::GetSingleton().Enabled()) return;
-                        AwwwBridge::SetRelationshipRank(a_actorId, rank);
+                        const auto& liveCfg = Config::GetSingleton();
+                        if (!liveCfg.Enabled()) return;
+
+                        AwwwBridge::SetRelationshipRank(a_actorId, resolvedRank);
+
+                        // If the resolved tier differs from what Awww! opened with and the player
+                        // hasn't started touching yet, briefly close & reopen once so the new tier
+                        // (e.g. kisses/hugs/warm moods) takes effect immediately on this first open.
+                        if (!liveCfg.AutoReopenOnRankChange() || asleep || resolvedRank == openedRank) {
+                            return;
+                        }
+                        if (!AwwwBridge::IsConnected()) return;
+
+                        auto active = SceneTracker::GetSingleton().GetActiveScene(a_actorId);
+                        if (!active || active->totalTouches > 0) {
+                            SKSE::log::info("Awww_SceneStarted: rank changed ({} -> {}) for '{}', skipping auto-reopen (scene inactive or touch already started).",
+                                            static_cast<int>(openedRank), static_cast<int>(resolvedRank), npcName);
+                            return;
+                        }
+
+                        SKSE::log::info("Awww_SceneStarted: rank changed ({} -> {}) for '{}' — closing and reopening scene to apply new tier.",
+                                        static_cast<int>(openedRank), static_cast<int>(resolvedRank), npcName);
+                        SceneTracker::GetSingleton().SetPendingRefreshReopen(a_actorId, 6);
+                        if (!AwwwBridge::Interrupt(a_actorId, "Syncing relationship...", /*a_endScene=*/true)) {
+                            SceneTracker::GetSingleton().ConsumePendingRefreshReopen(a_actorId);
+                            SKSE::log::warn("Awww_SceneStarted: Interrupt failed during auto-reopen for '{}'.", npcName);
+                        }
                     });
                 }
             });
@@ -238,6 +284,31 @@ void AwwwEventListener::HandleSceneEnded(RE::FormID a_actorId, const std::string
     auto* npc    = RE::TESForm::LookupByID<RE::Actor>(a_actorId);
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!IsHumanoidNpc(npc)) return;
+
+    // Synthetic close triggered by on-open relationship rank refresh: suppress end summary/narration
+    // and reopen Awww! once Awww.dll finishes transitioning Restore -> Idle (~75ms).
+    if (SceneTracker::GetSingleton().ConsumePendingRefreshReopen(a_actorId)) {
+        const std::uint64_t epoch   = m_sessionEpoch.load(std::memory_order_relaxed);
+        const std::string   npcName = GetActorName(npc);
+        SKSE::log::info("Awww_SceneEnded: synthetic refresh close for '{}' — reopening Awww! in 220ms.", npcName);
+
+        std::thread([this, epoch, a_actorId, npcName]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(220));
+            if (auto* taskIF = SKSE::GetTaskInterface()) {
+                taskIF->AddTask([this, epoch, a_actorId, npcName]() {
+                    if (epoch != m_sessionEpoch.load(std::memory_order_relaxed)) return;
+                    if (!Config::GetSingleton().Enabled()) return;
+                    if (SceneTracker::GetSingleton().HasAnyActiveScene()) return;
+                    SceneTracker::GetSingleton().SetPendingRefreshStart(a_actorId, 6);
+                    if (!AwwwBridge::Begin(a_actorId)) {
+                        SceneTracker::GetSingleton().ConsumePendingRefreshStart(a_actorId);
+                        SKSE::log::warn("Awww_SceneEnded: refresh reopen Awww.Begin failed for '{}'.", npcName);
+                    }
+                });
+            }
+        }).detach();
+        return;
+    }
 
     const auto        payload    = SummaryBuilder::ParseSceneEnded(a_strArg, a_numArg);
     const std::string npcName    = GetActorName(npc);

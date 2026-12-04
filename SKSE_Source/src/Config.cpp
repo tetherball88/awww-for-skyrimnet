@@ -122,9 +122,10 @@ bool Config::TouchReactCloseActions() const { return GetBool("awww.touches.close
 
 // Relationship Sync (Awww! 2.2.2+)
 bool Config::UseJevRelationshipSync() const { return GetBool("awww.relationship.useJevSync", true); }
+bool Config::AutoReopenOnRankChange() const { return GetBool("awww.relationship.autoReopenOnRankChange", true); }
 
 // NPC Agency Actions
-bool Config::AllowBeginAction() const { return GetBool("awww.actions.allowBegin", true); }
+bool Config::AllowBeginAction() const { return GetBool("awww.actions.allowBegin", false); }
 std::string Config::OStimNetBeginMode() const {
     const std::string val = GetValue("awww.actions.ostimNetBeginMode", "defer_to_ostimnet");
     if (val == "headpats_only" || val == "allow_all") {

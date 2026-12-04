@@ -73,6 +73,12 @@ public:
     bool TryClaimRelationshipSync(RE::FormID a_actorId, int a_dedupeSeconds);
     void MarkRelationshipSynced(RE::FormID a_actorId);
 
+    // Synthetic close-and-reopen handshake when Jev resolves a different relationship rank on scene open
+    void SetPendingRefreshReopen(RE::FormID a_actorId, int a_ttlSeconds = 6);
+    bool ConsumePendingRefreshReopen(RE::FormID a_actorId);
+    void SetPendingRefreshStart(RE::FormID a_actorId, int a_ttlSeconds = 6);
+    bool ConsumePendingRefreshStart(RE::FormID a_actorId);
+
     // Called when SkyrimNet emits a "dialogue" / "dialogue_npc" event for an actor
     void OnActorDialogueEmitted(RE::FormID a_actorId);
 
@@ -104,6 +110,8 @@ private:
     std::unordered_map<RE::FormID, TransientCue>                         m_transientCues;
     std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_beginCooldownUntil;
     std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_lastRelSyncAt;
+    std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_pendingRefreshReopenUntil;
+    std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> m_pendingRefreshStartUntil;
 };
 
 }  // namespace AwwwNet

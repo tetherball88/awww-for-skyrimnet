@@ -199,6 +199,40 @@ void SceneTracker::MarkRelationshipSynced(RE::FormID a_actorId) {
     m_lastRelSyncAt[a_actorId] = std::chrono::steady_clock::now();
 }
 
+void SceneTracker::SetPendingRefreshReopen(RE::FormID a_actorId, int a_ttlSeconds) {
+    if (a_actorId == 0) return;
+    std::unique_lock lock(m_mutex);
+    m_pendingRefreshReopenUntil[a_actorId] =
+        std::chrono::steady_clock::now() + std::chrono::seconds(std::max(1, a_ttlSeconds));
+}
+
+bool SceneTracker::ConsumePendingRefreshReopen(RE::FormID a_actorId) {
+    if (a_actorId == 0) return false;
+    std::unique_lock lock(m_mutex);
+    auto             it = m_pendingRefreshReopenUntil.find(a_actorId);
+    if (it == m_pendingRefreshReopenUntil.end()) return false;
+    const bool valid = std::chrono::steady_clock::now() <= it->second;
+    m_pendingRefreshReopenUntil.erase(it);
+    return valid;
+}
+
+void SceneTracker::SetPendingRefreshStart(RE::FormID a_actorId, int a_ttlSeconds) {
+    if (a_actorId == 0) return;
+    std::unique_lock lock(m_mutex);
+    m_pendingRefreshStartUntil[a_actorId] =
+        std::chrono::steady_clock::now() + std::chrono::seconds(std::max(1, a_ttlSeconds));
+}
+
+bool SceneTracker::ConsumePendingRefreshStart(RE::FormID a_actorId) {
+    if (a_actorId == 0) return false;
+    std::unique_lock lock(m_mutex);
+    auto             it = m_pendingRefreshStartUntil.find(a_actorId);
+    if (it == m_pendingRefreshStartUntil.end()) return false;
+    const bool valid = std::chrono::steady_clock::now() <= it->second;
+    m_pendingRefreshStartUntil.erase(it);
+    return valid;
+}
+
 void SceneTracker::ClearAll() {
     std::unique_lock lock(m_mutex);
     m_activeScenes.clear();
@@ -206,6 +240,8 @@ void SceneTracker::ClearAll() {
     m_transientCues.clear();
     m_beginCooldownUntil.clear();
     m_lastRelSyncAt.clear();
+    m_pendingRefreshReopenUntil.clear();
+    m_pendingRefreshStartUntil.clear();
 }
 
 }  // namespace AwwwNet

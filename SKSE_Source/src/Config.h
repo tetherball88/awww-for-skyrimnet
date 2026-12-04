@@ -53,6 +53,7 @@ public:
 
     // Relationship Sync (Awww! 2.2.2+)
     bool UseJevRelationshipSync() const;
+    bool AutoReopenOnRankChange() const;
 
     // NPC Agency Actions (Begin / End / Interrupt / Refuse / Allow)
     bool        AllowBeginAction() const;

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.1.1
+
+### Added
+
+- **Auto-reopen scene on relationship rank change** — Added **Auto-reopen scene if relationship level changes** (`awww.relationship.autoReopenOnRankChange`, enabled by default) under **Relationship Sync**. When pressing `G` on an NPC whose Jev-evaluated Awww! tier differs from what the scene opened with (e.g. `stranger` → `lover`) and no touch has started yet, AwwwNet briefly closes and reopens the scene once so kisses, hugs, lap resting, sitting together, and matching expressions unlock on the very first press (without recording a false end-of-scene summary).
+
+### Changed
+
+- **NPC affection invitations disabled by default** — Changed **Allow NPCs to invite affection scenes (`Awww_BeginAffection`)** (`awww.actions.allowBegin`) to default to `false` so NPCs no longer initiate Awww! scenes unless explicitly enabled in settings.
+
 ## v1.1.0
 
 ### Added

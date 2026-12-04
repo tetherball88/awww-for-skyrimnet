@@ -1,6 +1,6 @@
 plugin:
   name: "AwwwNet"
-  version: "1.1.0"
+  version: "1.1.1"
   description: "Awww! (head pats, kisses, hugs, lap & sit affection) integration for SkyrimNet."
   icon: "💛"
 
@@ -166,15 +166,21 @@ schema:
       path: "awww.relationship.useJevSync"
       type: "bool"
       defaultValue: true
-      description: "Requires Awww! 2.2.2+ (AwwwRelationship faction). Runs a fast on-demand SkyrimNet Jev check when an NPC invites affection (pre-flight before Awww! opens) or when you open Awww! on an NPC (saved for future opens — zero background polling) to set their Awww! comfort tier (stranger / friend / follower / lover) from their character profile, romance mods, memories, and recent dialogue."
+      description: "Requires Awww! 2.2.2+ (AwwwRelationship faction). Runs a fast on-demand SkyrimNet Jev check when an NPC invites affection (pre-flight before Awww! opens) or when you open Awww! on an NPC (zero background polling) to set their Awww! comfort tier (stranger / friend / follower / lover) from their character profile, romance mods, memories, and recent dialogue."
+      category: "Relationship Sync"
+    - name: "Auto-reopen scene if relationship level changes"
+      path: "awww.relationship.autoReopenOnRankChange"
+      type: "bool"
+      defaultValue: true
+      description: "When Jev resolves a different Awww! relationship tier than the scene opened with (e.g. stranger -> lover) and you haven't started touching yet, briefly closes and reopens the scene once so kisses, hugs, and matching expressions unlock immediately on the first press. Disable to wait until your next G press."
       category: "Relationship Sync"
 
     # NPC Agency (Begin / End / Interrupt / Refusals)
     - name: "Allow NPCs to invite affection scenes (Awww_BeginAffection)"
       path: "awww.actions.allowBegin"
       type: "bool"
-      defaultValue: true
-      description: "Expose Awww_BeginAffection so nearby NPCs can invite the player into an Awww! head-patting / physical affection scene."
+      defaultValue: false
+      description: "Expose Awww_BeginAffection so nearby NPCs can invite the player into an Awww! head-patting / physical affection scene. Disabled by default."
       category: "NPC Agency"
     - name: "OStimNet StartCareScene compatibility"
       path: "awww.actions.ostimNetBeginMode"
