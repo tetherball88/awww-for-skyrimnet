@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(AwwwNet VERSION 1.1.1 LANGUAGES CXX)
+project(AwwwNet VERSION 1.1.2 LANGUAGES CXX)
 
 set(MOD_FOLDER_NAME "Awww for SkyrimNet")
 set(SKYRIM_MODS_FOLDER "E:\\Skyrim\\development\\mods")
@@ -11,6 +11,9 @@ if(NOT DEFINED ENV{COMMONLIB_SSE_FOLDER})
 endif()
 
 set(CommonLibPath "$ENV{COMMONLIB_SSE_FOLDER}")
+if(EXISTS "${CommonLibPath}/COPYING.txt" OR EXISTS "${CommonLibPath}/COPYING")
+    message(FATAL_ERROR "Refusing to link GPL CommonLib at '${CommonLibPath}'. Use MIT FatelessAI/CommonLibVR.")
+endif()
 set(CommonLibName "CommonLibSSE")
 
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
